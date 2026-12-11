@@ -198,6 +198,8 @@ class PdfViewModel(
         ReadingPrefs.save(getApplication(), mode)
     }
 
+    val pageContent = PageContentBridge()
+
     private val _zoomRatio = MutableStateFlow(0f)
     val zoomRatio: StateFlow<Float> = _zoomRatio.asStateFlow()
     fun setZoomRatio(value: Float) { _zoomRatio.value = value }

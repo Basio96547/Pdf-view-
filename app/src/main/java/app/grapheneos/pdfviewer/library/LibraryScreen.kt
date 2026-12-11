@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,7 +78,8 @@ fun LibraryScreen(
     hasAccess: Boolean,
     onRequestAccess: () -> Unit,
     onOpenFile: (PdfFile) -> Unit,
-    onPickFile: () -> Unit
+    onPickFile: () -> Unit,
+    onOpenAi: () -> Unit
 ) {
     val files by viewModel.files.collectAsStateWithLifecycle()
     val totalCount by viewModel.totalCount.collectAsStateWithLifecycle()
@@ -100,6 +102,12 @@ fun LibraryScreen(
                                 contentDescription = stringResource(R.string.library_refresh)
                             )
                         }
+                    }
+                    IconButton(onClick = onOpenAi) {
+                        Icon(
+                            Icons.Outlined.AutoAwesome,
+                            contentDescription = stringResource(R.string.ai_button_description)
+                        )
                     }
                     IconButton(onClick = onPickFile) {
                         Icon(

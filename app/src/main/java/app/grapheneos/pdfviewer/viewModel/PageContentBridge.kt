@@ -1,0 +1,61 @@
+package app.grapheneos.pdfviewer.viewModel
+
+import android.util.Base64
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Lets Kotlin ask the PDF viewer page (running in the WebView) for the current page's text or a
+ * picture of it. The WebView answers through [PdfJsChannel], which completes the matching request.
+ */
+class PageContentBridge {
+    private val nextId = AtomicInteger(1)
+    private val texts = ConcurrentHashMap<Int, CompletableDeferred<String>>()
+    private val images = ConcurrentHashMap<Int, CompletableDeferred<String>>()
+
+    /** [runScript] must execute the given JavaScript in the viewer WebView. */
+    suspend fun requestText(runScript: (String) -> Unit): String {
+        val id = nextId.getAndIncrement()
+        val deferred = CompletableDeferred<String>()
+        texts[id] = deferred
+        runScript("requestPageText($id)")
+        return try {
+            withTimeoutOrNull(REQUEST_TIMEOUT_MILLIS) { deferred.await() }.orEmpty()
+        } finally {
+            texts.remove(id)
+        }
+    }
+
+    /** Returns JPEG bytes of the rendered page, or null when it is not available. */
+    suspend fun requestImage(maxSide: Int, runScript: (String) -> Unit): ByteArray? {
+        val id = nextId.getAndIncrement()
+        val deferred = CompletableDeferred<String>()
+        images[id] = deferred
+        runScript("requestPageImage($id, $maxSide)")
+        val encoded = try {
+            withTimeoutOrNull(REQUEST_TIMEOUT_MILLIS) { deferred.await() }
+        } finally {
+            images.remove(id)
+        }
+        if (encoded.isNullOrEmpty()) return null
+        return try {
+            Base64.decode(encoded, Base64.DEFAULT)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    fun deliverText(id: Int, text: String) {
+        texts[id]?.complete(text)
+    }
+
+    fun deliverImage(id: Int, base64: String) {
+        images[id]?.complete(base64)
+    }
+
+    private companion object {
+        const val REQUEST_TIMEOUT_MILLIS = 15_000L
+    }
+}

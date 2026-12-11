@@ -1,0 +1,160 @@
+package app.grapheneos.pdfviewer.ai
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.util.Locale
+
+@Serializable
+data class MindNode(val title: String, val children: List<MindNode> = emptyList())
+
+@Serializable
+data class Mcq(
+    val question: String,
+    val options: List<String> = emptyList(),
+    /** Zero based index into [options]. */
+    val answer: Int = 0,
+    val explanation: String = ""
+)
+
+@Serializable
+data class CardDraft(val front: String, val back: String)
+
+@Serializable
+data class Quiz(val mcq: List<Mcq> = emptyList(), val cards: List<CardDraft> = emptyList())
+
+/** Prompt templates and parsers for the structured answers the model produces. */
+object AiPrompts {
+    /** Longest chunk of page text sent to the model, to stay inside its context window. */
+    const val MAX_CONTEXT_CHARS = 6000
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
+
+    fun isArabic(text: String): Boolean {
+        var arabic = 0
+        var latin = 0
+        for (ch in text) {
+            when {
+                ch in '؀'..'ۿ' || ch in 'ݐ'..'ݿ' -> arabic++
+                ch in 'A'..'Z' || ch in 'a'..'z' -> latin++
+            }
+        }
+        return arabic > latin
+    }
+
+    /** The language the explanations are written in: the app language. */
+    fun answerLanguage(locale: Locale = Locale.getDefault()): String =
+        if (locale.language == "ar") "Arabic" else "English"
+
+    fun clip(text: String): String =
+        if (text.length <= MAX_CONTEXT_CHARS) text else text.substring(0, MAX_CONTEXT_CHARS)
+
+    private fun styleRules(language: String) =
+        "Answer in $language. Keep technical and medical terms in English, followed by a short " +
+            "$language gloss in parentheses when the answer is not in English. Be accurate and concise."
+
+    fun explain(text: String, language: String = answerLanguage()): String =
+        "You are a study assistant. Explain the following lecture content clearly for a student, " +
+            "with short sections and the key points first. ${styleRules(language)}\n\n" +
+            "Content:\n${clip(text)}"
+
+    fun explainTerm(text: String, language: String = answerLanguage()): String =
+        "Explain the following word or passage in simple terms: give its meaning, then one short " +
+            "example. ${styleRules(language)}\n\nText:\n${clip(text)}"
+
+    fun simplify(text: String, language: String = answerLanguage()): String =
+        "Rewrite the following text in much simpler words so that a beginner understands it, " +
+            "without losing the important facts. ${styleRules(language)}\n\nText:\n${clip(text)}"
+
+    /** Translates Arabic to English and anything else to Arabic. */
+    fun translate(text: String): String {
+        val target = if (isArabic(text)) "English" else "Arabic"
+        return "Translate the following text to $target. Keep medical and technical terms " +
+            "accurate, and keep the original English term in parentheses when translating to " +
+            "Arabic. Output only the translation.\n\nText:\n${clip(text)}"
+    }
+
+    fun ask(question: String, pageText: String, language: String = answerLanguage()): String {
+        val context = if (pageText.isBlank()) "" else "Lecture content:\n${clip(pageText)}\n\n"
+        return "You are a study assistant. Use the lecture content when it is relevant. " +
+            "${styleRules(language)}\n\n${context}Question: $question"
+    }
+
+    fun mindMap(text: String, language: String = answerLanguage()): String =
+        "Turn the lecture content below into a mind map. Reply with JSON only, no other text, " +
+            "in exactly this shape: {\"title\":\"...\",\"children\":[{\"title\":\"...\"," +
+            "\"children\":[]}]}. Use at most 3 levels, at most 6 children per node, and short " +
+            "titles (under 8 words). Titles are in $language, keep technical terms in English.\n\n" +
+            "Content:\n${clip(text)}"
+
+    fun quiz(text: String, language: String = answerLanguage()): String =
+        "Create study material from the lecture content below. Reply with JSON only, no other " +
+            "text, in exactly this shape: {\"mcq\":[{\"question\":\"...\",\"options\":[\"A\"," +
+            "\"B\",\"C\",\"D\"],\"answer\":0,\"explanation\":\"...\"}],\"cards\":[{\"front\":" +
+            "\"...\",\"back\":\"...\"}]}. Write 5 multiple-choice questions with exactly 4 " +
+            "options each (answer is the zero-based index of the correct option) and 8 flashcards. " +
+            "Text is in $language, keep technical terms in English.\n\nContent:\n${clip(text)}"
+
+    fun describeVisuals(language: String = answerLanguage()): String =
+        "This is a page from a lecture. Find every image, chart, diagram and table on it and " +
+            "explain each one: what it shows, the key values or relationships, and why it matters. " +
+            "${styleRules(language)}"
+
+    fun extractText(): String =
+        "Read all the text that appears inside the images, charts, diagrams and tables on this " +
+            "page, and also any other text you can see. Output only the text, one item per line, " +
+            "exactly as written, without commentary."
+
+    /** Removes the reasoning block some models (for example Qwen3) put before the answer. */
+    fun cleanAnswer(raw: String): String =
+        raw.replace(Regex("(?s)<think>.*?(</think>|$)"), "").trim()
+
+    /** Flashcards to study for [quiz]: its own cards plus its questions with their answers. */
+    fun cardsFor(quiz: Quiz): List<CardDraft> {
+        val fromQuestions = quiz.mcq.map { question ->
+            val options = question.options.mapIndexed { index, option ->
+                "${'A' + index}) $option"
+            }.joinToString("\n")
+            CardDraft(
+                front = question.question + "\n" + options,
+                back = "${'A' + question.answer}) ${question.options[question.answer]}" +
+                    if (question.explanation.isBlank()) "" else "\n${question.explanation}"
+            )
+        }
+        return quiz.cards + fromQuestions
+    }
+
+    /**
+     * Pulls the JSON object out of a model reply that may contain fences or extra words.
+     */
+    internal fun extractJson(raw: String): String? {
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        return raw.substring(start, end + 1)
+    }
+
+    fun parseMindMap(raw: String): MindNode? {
+        val body = extractJson(raw) ?: return null
+        return try {
+            json.decodeFromString<MindNode>(body).takeIf { it.title.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun parseQuiz(raw: String): Quiz? {
+        val body = extractJson(raw) ?: return null
+        return try {
+            val quiz = json.decodeFromString<Quiz>(body)
+            val valid = quiz.mcq.filter { it.options.size >= 2 && it.answer in it.options.indices }
+            Quiz(valid, quiz.cards.filter { it.front.isNotBlank() && it.back.isNotBlank() })
+                .takeIf { it.mcq.isNotEmpty() || it.cards.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+}

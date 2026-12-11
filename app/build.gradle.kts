@@ -114,6 +114,8 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.9.8")
     implementation("com.google.android.material:material:1.14.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    // On-device LLM runtime (Gemma, Qwen, ...) that loads .litertlm models from local storage.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
 
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:rules:1.7.0")

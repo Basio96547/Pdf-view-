@@ -50,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
@@ -79,6 +80,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -122,6 +124,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.grapheneos.pdfviewer.PdfJsChannel.Companion.MAX_ZOOM_RATIO
 import app.grapheneos.pdfviewer.PdfJsChannel.Companion.MIN_ZOOM_RATIO
 import app.grapheneos.pdfviewer.PdfViewer.Companion.PDF_MIME
+import app.grapheneos.pdfviewer.ai.AiPanel
+import app.grapheneos.pdfviewer.ai.AiViewModel
+import app.grapheneos.pdfviewer.ai.AiWebView
+import app.grapheneos.pdfviewer.ai.PageAccess
+import app.grapheneos.pdfviewer.ai.SelectionAction
+import app.grapheneos.pdfviewer.ai.decodeJsString
 import app.grapheneos.pdfviewer.outline.OutlineScreen
 import app.grapheneos.pdfviewer.properties.DocumentProperty
 import app.grapheneos.pdfviewer.ui.darkTopAppBarColors
@@ -265,6 +273,29 @@ fun PdfViewerScreen(
     val webViewOk = webViewRelease >= MIN_WEBVIEW_RELEASE
     var toolbarHeightPx by remember { mutableFloatStateOf(0f) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    val aiViewModel = androidx.lifecycle.viewmodel.compose.viewModel<AiViewModel>()
+    var showAi by rememberSaveable { mutableStateOf(false) }
+    val pageAccess = remember(webView) {
+        PageAccess(
+            pageText = {
+                viewModel.pageContent.requestText { js ->
+                    webView?.post { webView?.evaluateJavascript(js, null) }
+                }
+            },
+            pageImage = {
+                viewModel.pageContent.requestImage(1280) { js ->
+                    webView?.post { webView?.evaluateJavascript(js, null) }
+                }
+            }
+        )
+    }
+    val onSelectionAction: (SelectionAction) -> Unit = { action ->
+        webView?.evaluateJavascript("getSelectedText()") { value ->
+            aiViewModel.onSelection(action, decodeJsString(value), pageAccess)
+            if (action != SelectionAction.ReadAloud) showAi = true
+        }
+    }
+    val currentSelectionAction by rememberUpdatedState(onSelectionAction)
 
     LifecycleResumeEffect(Unit) {
         webViewRelease = getWebViewRelease()
@@ -474,7 +505,8 @@ fun PdfViewerScreen(
             else -> {
                 AndroidView(
                     factory = { ctx ->
-                        WebView(ctx).apply {
+                        AiWebView(ctx).apply {
+                            selectionActionHandler = { action -> currentSelectionAction(action) }
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -551,6 +583,7 @@ fun PdfViewerScreen(
                 },
                 onCustomZoom = { showCustomZoom = true },
                 onReadingMode = { showReadingMode = true },
+                onAi = { showAi = true },
                 onOutline = { showOutline = true },
                 onShare = { shareDocument(context, viewModel) },
                 onSaveAs = {
@@ -631,6 +664,14 @@ fun PdfViewerScreen(
                 zoomDocument(viewModel, webView, newRatio)
             },
             onDismiss = { showCustomZoom = false }
+        )
+    }
+
+    if (showAi) {
+        AiPanel(
+            viewModel = aiViewModel,
+            pageAccess = if (documentLoaded) pageAccess else null,
+            onDismiss = { showAi = false }
         )
     }
 
@@ -855,6 +896,7 @@ private fun PdfTopAppBar(
     onZoomOut: () -> Unit,
     onCustomZoom: () -> Unit,
     onReadingMode: () -> Unit,
+    onAi: () -> Unit,
     onOutline: () -> Unit,
     onShare: () -> Unit,
     onSaveAs: () -> Unit,
@@ -881,6 +923,13 @@ private fun PdfTopAppBar(
                         contentDescription = stringResource(R.string.action_next)
                     )
                 }
+            }
+
+            IconButton(onClick = onAi, enabled = !webViewCrashed && webViewOk) {
+                Icon(
+                    Icons.Outlined.AutoAwesome,
+                    contentDescription = stringResource(R.string.ai_button_description)
+                )
             }
 
             IconButton(onClick = onOpen, enabled = !webViewCrashed && webViewOk) {

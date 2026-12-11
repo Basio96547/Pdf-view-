@@ -16,6 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.grapheneos.pdfviewer.PdfViewer.Companion.PDF_MIME
+import app.grapheneos.pdfviewer.ai.AiPanel
+import app.grapheneos.pdfviewer.ai.AiViewModel
 import app.grapheneos.pdfviewer.library.LibraryScreen
 import app.grapheneos.pdfviewer.library.LibraryViewModel
 import app.grapheneos.pdfviewer.library.PdfScanner
@@ -25,6 +27,8 @@ import app.grapheneos.pdfviewer.ui.PdfViewerTheme
 class LibraryActivity : ComponentActivity() {
 
     private val viewModel: LibraryViewModel by viewModels()
+    private val aiViewModel: AiViewModel by viewModels()
+    private var showAi by mutableStateOf(false)
     private var hasAccess by mutableStateOf(false)
 
     private val requestStoragePermission =
@@ -49,8 +53,12 @@ class LibraryActivity : ComponentActivity() {
                     hasAccess = hasAccess,
                     onRequestAccess = ::requestAccess,
                     onOpenFile = { openPdf(it.uri) },
-                    onPickFile = { pickDocument.launch(arrayOf(PDF_MIME)) }
+                    onPickFile = { pickDocument.launch(arrayOf(PDF_MIME)) },
+                    onOpenAi = { showAi = true }
                 )
+                if (showAi) {
+                    AiPanel(viewModel = aiViewModel, pageAccess = null, onDismiss = { showAi = false })
+                }
             }
         }
     }

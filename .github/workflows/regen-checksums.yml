@@ -1,0 +1,38 @@
+name: Regenerate dependency checksums (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: 25
+          cache: gradle
+      - name: Regenerate checksums (the build itself is verified by the normal workflows)
+        run: |
+          ./gradlew --write-verification-metadata sha512 assembleDebug assembleDebugAndroidTest lint --continue --no-daemon \
+            || ./gradlew --write-verification-metadata sha512 assembleDebug assembleDebugAndroidTest lint --continue --no-daemon || true
+          grep -c 'litertlm' gradle/verification-metadata.xml
+      - name: Commit regenerated checksums
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gradle/verification-metadata.xml
+          git diff --cached --quiet && echo "no changes" && exit 0
+          git commit -m "Add checksums for the LiteRT-LM dependency"
+          git push origin HEAD:${GITHUB_REF_NAME}

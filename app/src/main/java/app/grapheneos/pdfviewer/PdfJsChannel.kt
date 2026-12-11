@@ -98,6 +98,16 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
     }
 
     @JavascriptInterface
+    fun onPageText(requestId: Int, text: String) {
+        viewModel.pageContent.deliverText(requestId, text)
+    }
+
+    @JavascriptInterface
+    fun onPageImage(requestId: Int, base64Jpeg: String) {
+        viewModel.pageContent.deliverImage(requestId, base64Jpeg)
+    }
+
+    @JavascriptInterface
     fun getReadingMode(): String = viewModel.readingMode.value.jsName
 
     @JavascriptInterface

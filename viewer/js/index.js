@@ -7,6 +7,7 @@ import {
 } from "pdfjs-dist";
 import { getSimplifiedOutline } from "./outline.js";
 import { applyReadingMode } from "./paper.js";
+import { fitSize, joinTextItems } from "./ai.js";
 
 GlobalWorkerOptions.workerSrc = "/viewer/js/worker.js";
 
@@ -334,6 +335,39 @@ globalThis.toggleTextLayerVisibility = function () {
     }
     document.documentElement.style.setProperty("--text-layer-foreground", textLayerForeground);
     isTextLayerVisible = !isTextLayerVisible;
+};
+
+globalThis.getSelectedText = function () {
+    return globalThis.getSelection().toString();
+};
+
+globalThis.requestPageText = function (requestId) {
+    pdfDoc.getPage(channel.getPage()).then(function (page) {
+        return page.getTextContent();
+    }).then(function (content) {
+        channel.onPageText(requestId, joinTextItems(content.items));
+    }).catch(function (error) {
+        console.log("requestPageText error: " + error);
+        channel.onPageText(requestId, "");
+    });
+};
+
+globalThis.requestPageImage = function (requestId, maxSide) {
+    try {
+        const size = fitSize(canvas.width, canvas.height, maxSide);
+        const copy = document.createElement("canvas");
+        copy.width = size.width;
+        copy.height = size.height;
+        const context = copy.getContext("2d", { alpha: false });
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, size.width, size.height);
+        context.drawImage(canvas, 0, 0, size.width, size.height);
+        const dataUrl = copy.toDataURL("image/jpeg", 0.85);
+        channel.onPageImage(requestId, dataUrl.substring(dataUrl.indexOf(",") + 1));
+    } catch (error) {
+        console.log("requestPageImage error: " + error);
+        channel.onPageImage(requestId, "");
+    }
 };
 
 globalThis.setReadingMode = function (mode) {
