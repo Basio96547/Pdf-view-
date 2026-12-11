@@ -23,11 +23,11 @@ jobs:
           distribution: 'temurin'
           java-version: 25
           cache: gradle
-      - name: Update Gradle wrapper to 9.9.4
+      - name: Point the wrapper at Gradle 9.9.4
         run: |
           SUM=$(curl -sfL https://services.gradle.org/distributions/gradle-9.9.4-bin.zip.sha256)
           echo "sha256: $SUM"
-          ./gradlew wrapper --gradle-version 9.9.4 --gradle-distribution-sha256-sum "$SUM" --no-daemon
+          echo "$SUM" > /tmp/gradle-sum
           ./gradlew wrapper --gradle-version 9.9.4 --gradle-distribution-sha256-sum "$SUM" --no-daemon
       - name: Bump Kotlin and kotlinx.serialization
         run: |
@@ -36,6 +36,8 @@ jobs:
           git diff --stat
       - name: Regenerate dependency checksums and build
         run: ./gradlew --write-verification-metadata sha512 build assembleDebugAndroidTest --no-daemon
+      - name: Refresh wrapper jar for Gradle 9.9.4
+        run: ./gradlew wrapper --gradle-version 9.9.4 --gradle-distribution-sha256-sum "$(cat /tmp/gradle-sum)" --no-daemon
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
