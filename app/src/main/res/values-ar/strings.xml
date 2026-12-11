@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">عارض PDF</string>
+    <string name="action_previous">الصفحة السابقة</string>
+    <string name="action_next">الصفحة التالية</string>
+    <string name="action_open">فتح مستند</string>
+    <string name="action_first">الصفحة الأولى</string>
+    <string name="action_last">الصفحة الأخيرة</string>
+    <string name="action_jump_to_page">الانتقال إلى صفحة</string>
+    <string name="action_rotate_clockwise">تدوير مع عقارب الساعة</string>
+    <string name="action_rotate_counterclockwise">تدوير عكس عقارب الساعة</string>
+    <string name="action_share">مشاركة</string>
+    <string name="action_save_as">حفظ باسم</string>
+    <string name="action_outline">الفهرس</string>
+    <string name="action_view_document_properties">الخصائص</string>
+    <string name="action_close">إغلاق</string>
+
+    <string name="outline_child_button_description">عرض العناصر الفرعية في الفهرس</string>
+    <string name="outline_not_available">لا يوجد فهرس</string>
+
+    <string name="debug_action_toggle_text_layer_visibility">تبديل ظهور طبقة النص</string>
+    <string name="debug_action_crash_webview">إيقاف WebView (تجريبي)</string>
+
+    <string name="document_properties_invalid_date">تاريخ غير صالح</string>
+    <string name="document_properties_retrieval_failed">تعذّر الحصول على بيانات المستند</string>
+
+    <string name="invalid_mime_type">لا يمكن فتح ملف نوعه غير صالح</string>
+    <string name="legacy_file_uri">لا يمكن فتح مسارات الملفات القديمة من تطبيقات غير آمنة</string>
+    <string name="error_while_opening">حدث خطأ أثناء فتح الملف</string>
+    <string name="error_while_saving">حدث خطأ أثناء حفظ الملف</string>
+
+    <string name="webview_out_of_date_title">WebView قديم</string>
+    <string name="webview_out_of_date_message">إصدار WebView الحالي لديك هو %1$d. يجب ألا يقل عن %2$d حتى يعمل عارض PDF.</string>
+
+    <string name="webview_crash_title">توقف WebView</string>
+    <string name="webview_crash_message">توقفت عملية العرض في Android WebView.</string>
+
+    <string name="reload">إعادة التحميل</string>
+
+    <string name="password_prompt_hint">كلمة المرور</string>
+    <string name="password_prompt_description">أدخل كلمة المرور لفك تشفير ملف PDF هذا</string>
+    <string name="invalid_password">كلمة المرور غير صحيحة</string>
+    <string name="open">فتح</string>
+    <string name="cancel">إلغاء</string>
+
+    <string name="file_name">اسم الملف</string>
+    <string name="file_size">حجم الملف</string>
+    <string name="title">العنوان</string>
+    <string name="author">المؤلف</string>
+    <string name="subject">الموضوع</string>
+    <string name="keywords">الكلمات المفتاحية</string>
+    <string name="creation_date">تاريخ الإنشاء</string>
+    <string name="modify_date">تاريخ التعديل</string>
+    <string name="producer">برنامج الإنتاج</string>
+    <string name="creator">أداة الإنشاء</string>
+    <string name="pdf_version">إصدار PDF</string>
+    <string name="pages">عدد الصفحات</string>
+
+    <string name="zoom">التكبير</string>
+    <string name="zoom_in">تكبير</string>
+    <string name="zoom_out">تصغير</string>
+    <string name="zoom_range">النسبة (%1$d–%2$d%%)</string>
+
+    <string name="unknown_file_size">غير معروف</string>
+
+    <string name="action_reading_mode">وضع القراءة</string>
+    <string name="reading_mode_paper">ورق</string>
+    <string name="reading_mode_warm">ورق دافئ (ليلي)</string>
+    <string name="reading_mode_original">الأصلي (أبيض)</string>
+
+    <string name="library_title">ملفاتي</string>
+    <string name="library_search_hint">ابحث في ملفات PDF</string>
+    <string name="library_clear_search">مسح البحث</string>
+    <string name="library_refresh">تحديث</string>
+    <string name="library_sort_recent">الأحدث</string>
+    <string name="library_sort_name">الاسم</string>
+    <string name="library_sort_size">الحجم</string>
+    <plurals name="library_file_count">
+        <item quantity="zero">لا توجد ملفات</item>
+        <item quantity="one">ملف واحد</item>
+        <item quantity="two">ملفان</item>
+        <item quantity="few">%1$d ملفات</item>
+        <item quantity="many">%1$d ملفًا</item>
+        <item quantity="other">%1$d ملف</item>
+    </plurals>
+    <string name="library_permission_title">اعثر على كل ملفات PDF</string>
+    <string name="library_permission_message">اسمح بالوصول إلى الملفات ليعرض التطبيق كل ملفات PDF في هاتفك تلقائيًا. تُقرأ الملفات على جهازك فقط ولا تُرفع إلى أي مكان.</string>
+    <string name="library_permission_button">السماح بالوصول</string>
+    <string name="library_empty_title">لا توجد ملفات PDF</string>
+    <string name="library_empty_message">ستظهر هنا ملفات PDF المحفوظة في هاتفك.</string>
+    <string name="library_no_results">لا توجد ملفات تطابق «%1$s»</string>
+</resources>

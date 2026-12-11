@@ -92,7 +92,7 @@ android {
     }
 
     androidResources {
-        localeFilters += listOf("en")
+        localeFilters += listOf("en", "ar")
     }
 }
 
