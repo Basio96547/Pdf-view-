@@ -2,16 +2,21 @@ package app.grapheneos.pdfviewer.ai
 
 import android.content.Context
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
@@ -111,11 +116,33 @@ object AiEngine {
                 samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature)
             )
             active.createConversation(config).use { conversation ->
-                conversation.sendMessageStream(contents).collect { message ->
-                    val chunk = message.toString()
-                    if (chunk.isNotEmpty()) emit(chunk)
-                }
+                conversation.streamText(contents).collect { emit(it) }
             }
         }
     }.flowOn(Dispatchers.Default)
+}
+
+/** Streams the model's reply to [contents] as text chunks; cancelling the collector stops the model. */
+private fun Conversation.streamText(contents: Contents): Flow<String> = callbackFlow {
+    var finished = false
+    val callback = object : MessageCallback {
+        override fun onMessage(message: Message) {
+            val chunk = message.toString()
+            if (chunk.isNotEmpty()) trySend(chunk)
+        }
+
+        override fun onDone() {
+            finished = true
+            close()
+        }
+
+        override fun onError(throwable: Throwable) {
+            finished = true
+            close(throwable)
+        }
+    }
+    sendMessageAsync(contents, callback)
+    awaitClose {
+        if (!finished) runCatching { cancelProcess() }
+    }
 }
