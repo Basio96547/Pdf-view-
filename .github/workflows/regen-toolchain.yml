@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   regen:
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
+          persist-credentials: true
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '24'
@@ -38,16 +38,12 @@ jobs:
         run: ./gradlew --write-verification-metadata sha512 build assembleDebugAndroidTest --no-daemon
       - name: Refresh wrapper jar for Gradle 9.9.4
         run: ./gradlew wrapper --gradle-version 9.9.4 --gradle-distribution-sha256-sum "$(cat /tmp/gradle-sum)" --no-daemon
-      - name: Upload results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: toolchain-files
-          path: |
-            build.gradle.kts
-            app/build.gradle.kts
-            gradle/verification-metadata.xml
-            gradle/wrapper/gradle-wrapper.jar
-            gradle/wrapper/gradle-wrapper.properties
-            gradlew
-            gradlew.bat
+      - name: Commit regenerated files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add build.gradle.kts app/build.gradle.kts gradle/verification-metadata.xml gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties gradlew gradlew.bat
+          git commit -m "Update Kotlin to 2.5.0, kotlinx.serialization to 1.13.0 and Gradle to 9.9.4
+
+          Regenerated gradle/verification-metadata.xml and the Gradle wrapper."
+          git push origin HEAD:${GITHUB_REF_NAME}
