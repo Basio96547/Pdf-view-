@@ -1,2 +1,8 @@
 @import url(css/pdf_viewer.css);
 @import url(css/text_layer.css);
+
+/* Paper reading mode: multiply turns the white of the page into the paper colour set on the body
+   by paper.js while keeping the text black. */
+html.reading-paper #content {
+    mix-blend-mode: multiply;
+}

@@ -98,5 +98,8 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
     }
 
     @JavascriptInterface
+    fun getReadingMode(): String = viewModel.readingMode.value.jsName
+
+    @JavascriptInterface
     fun getPassword(): String = viewModel.encryptedDocumentPassword
 }

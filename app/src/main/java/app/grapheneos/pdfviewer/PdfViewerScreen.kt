@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -58,6 +61,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -92,6 +96,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -151,7 +156,7 @@ private const val CONTENT_SECURITY_POLICY =
     "default-src 'none'; " +
             "form-action 'none'; " +
             "connect-src 'self'; " +
-            "img-src blob: 'self'; " +
+            "img-src blob: data: 'self'; " +
             "script-src 'self'; " +
             "style-src 'self'; " +
             "worker-src 'self'; " +
@@ -246,6 +251,7 @@ fun PdfViewerScreen(
     val outlineStatus by viewModel.outline.collectAsStateWithLifecycle()
     val showPasswordDialog by viewModel.showPasswordDialog.collectAsStateWithLifecycle()
     val pageIndicator by viewModel.pageIndicator.collectAsStateWithLifecycle()
+    val readingMode by viewModel.readingMode.collectAsStateWithLifecycle()
     var showPageIndicator by remember { mutableStateOf(false) }
 
     val isToolbarVisible by viewModel.toolbarVisible.collectAsStateWithLifecycle()
@@ -253,6 +259,7 @@ fun PdfViewerScreen(
     var showJumpToPage by rememberSaveable { mutableStateOf(false) }
     var showDocProperties by rememberSaveable { mutableStateOf(false) }
     var showCustomZoom by rememberSaveable { mutableStateOf(false) }
+    var showReadingMode by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var webViewRelease by remember { mutableIntStateOf(getWebViewRelease()) }
     val webViewOk = webViewRelease >= MIN_WEBVIEW_RELEASE
@@ -432,6 +439,12 @@ fun PdfViewerScreen(
         loadPdf(viewModel, wv)
     }
 
+    LaunchedEffect(readingMode, webView, documentLoaded) {
+        if (documentLoaded) {
+            webView?.evaluateJavascript("setReadingMode('${readingMode.jsName}')", null)
+        }
+    }
+
     val hasPages = numPages > 0
     val enabled = documentLoaded && !webViewCrashed
     val displayName = documentName.ifEmpty { stringResource(R.string.app_name) }
@@ -537,6 +550,7 @@ fun PdfViewerScreen(
                     }
                 },
                 onCustomZoom = { showCustomZoom = true },
+                onReadingMode = { showReadingMode = true },
                 onOutline = { showOutline = true },
                 onShare = { shareDocument(context, viewModel) },
                 onSaveAs = {
@@ -617,6 +631,17 @@ fun PdfViewerScreen(
                 zoomDocument(viewModel, webView, newRatio)
             },
             onDismiss = { showCustomZoom = false }
+        )
+    }
+
+    if (showReadingMode) {
+        ReadingModeDialog(
+            selected = readingMode,
+            onSelect = { mode ->
+                showReadingMode = false
+                viewModel.setReadingMode(mode)
+            },
+            onDismiss = { showReadingMode = false }
         )
     }
 
@@ -829,6 +854,7 @@ private fun PdfTopAppBar(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onCustomZoom: () -> Unit,
+    onReadingMode: () -> Unit,
     onOutline: () -> Unit,
     onShare: () -> Unit,
     onSaveAs: () -> Unit,
@@ -938,6 +964,14 @@ private fun PdfTopAppBar(
                         onZoomOut = onZoomOut,
                         onCustomZoom = { onMenuToggle(false); onCustomZoom() },
                         enabled = enabled
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_reading_mode)) },
+                        onClick = { onMenuToggle(false); onReadingMode() },
+                        enabled = enabled,
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Description, contentDescription = null)
+                        }
                     )
                     if (hasOutline) {
                         DropdownMenuItem(
@@ -1324,6 +1358,47 @@ private fun DocumentPropertiesDialog(
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun ReadingModeDialog(
+    selected: ReadingMode,
+    onSelect: (ReadingMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+        title = { Text(stringResource(R.string.action_reading_mode)) },
+        text = {
+            Column(modifier = Modifier.selectableGroup()) {
+                for (mode in ReadingMode.entries) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = mode == selected,
+                                onClick = { onSelect(mode) },
+                                role = Role.RadioButton
+                            )
+                            .padding(vertical = 4.dp)
+                    ) {
+                        RadioButton(selected = mode == selected, onClick = null)
+                        Text(
+                            text = stringResource(mode.labelRes),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(start = 16.dp)
                         )
                     }
                 }

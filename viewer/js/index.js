@@ -6,6 +6,7 @@ import {
     getDocument,
 } from "pdfjs-dist";
 import { getSimplifiedOutline } from "./outline.js";
+import { applyReadingMode } from "./paper.js";
 
 GlobalWorkerOptions.workerSrc = "/viewer/js/worker.js";
 
@@ -335,8 +336,13 @@ globalThis.toggleTextLayerVisibility = function () {
     isTextLayerVisible = !isTextLayerVisible;
 };
 
+globalThis.setReadingMode = function (mode) {
+    applyReadingMode(mode);
+};
+
 globalThis.loadDocument = function () {
     userZoomed = false;
+    applyReadingMode(channel.getReadingMode());
     const pdfPassword = channel.getPassword();
     const loadingTask = getDocument({
         url: "https://localhost/placeholder.pdf",

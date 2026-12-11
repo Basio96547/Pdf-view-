@@ -9,6 +9,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.grapheneos.pdfviewer.R
+import app.grapheneos.pdfviewer.ReadingMode
+import app.grapheneos.pdfviewer.ReadingPrefs
 import app.grapheneos.pdfviewer.outline.OutlineNode
 import app.grapheneos.pdfviewer.properties.DEFAULT_VALUE
 import app.grapheneos.pdfviewer.properties.DocumentPropertiesRetriever
@@ -187,6 +189,13 @@ class PdfViewModel(
         } else {
             _outline.value = OutlineStatus.Loaded(emptyList())
         }
+    }
+
+    private val _readingMode = MutableStateFlow(ReadingPrefs.load(application))
+    val readingMode: StateFlow<ReadingMode> = _readingMode.asStateFlow()
+    fun setReadingMode(mode: ReadingMode) {
+        _readingMode.value = mode
+        ReadingPrefs.save(getApplication(), mode)
     }
 
     private val _zoomRatio = MutableStateFlow(0f)

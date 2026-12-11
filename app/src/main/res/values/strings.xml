@@ -63,4 +63,27 @@
     <string name="zoom_range">Percentage (%1$d–%2$d%%)</string>
 
     <string name="unknown_file_size">Unknown</string>
+
+    <string name="action_reading_mode">Reading mode</string>
+    <string name="reading_mode_paper">Paper</string>
+    <string name="reading_mode_warm">Warm paper (night)</string>
+    <string name="reading_mode_original">Original (white)</string>
+
+    <string name="library_title">My PDFs</string>
+    <string name="library_search_hint">Search PDF files</string>
+    <string name="library_clear_search">Clear search</string>
+    <string name="library_refresh">Refresh</string>
+    <string name="library_sort_recent">Recent</string>
+    <string name="library_sort_name">Name</string>
+    <string name="library_sort_size">Size</string>
+    <plurals name="library_file_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="library_permission_title">Find all your PDF files</string>
+    <string name="library_permission_message">Allow access to files so the app can list every PDF on your phone automatically. Files are only read on your device and are never uploaded.</string>
+    <string name="library_permission_button">Allow access</string>
+    <string name="library_empty_title">No PDF files found</string>
+    <string name="library_empty_message">PDF files saved on your phone will show up here.</string>
+    <string name="library_no_results">No files match “%1$s”</string>
 </resources>
