@@ -288,11 +288,12 @@ private fun AskSection(viewModel: AiViewModel, pageAccess: PageAccess?) {
     var arabic by rememberSaveable { mutableStateOf(true) }
     val languageTag = if (arabic) "ar-SA" else "en-US"
 
+    val permissionDenied = stringResource(R.string.ai_stt_permission)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             viewModel.startDictation(languageTag)
         } else {
-            viewModel.notify(context.getString(R.string.ai_stt_permission))
+            viewModel.notify(permissionDenied)
         }
     }
 
