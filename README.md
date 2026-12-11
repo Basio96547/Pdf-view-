@@ -43,3 +43,14 @@ Run the tests:
 ```sh
 npm test
 ```
+
+## Fork changes
+
+- **Library home screen**: the launcher lists every PDF on the phone (via MediaStore) with a search bar
+  and sorting by recent / name / size. On Android 11+ it asks for "All files access" so that documents
+  can be listed; on older versions it asks for the regular storage permission. Files can still be opened
+  with the system file picker without any permission.
+- **Paper reading mode**: page whites are multiplied with a paper tone and a subtle grain texture
+  (`viewer/js/paper.js`). Choose *Paper*, *Warm paper (night)* or *Original (white)* from the viewer menu
+  under *Reading mode*; the choice is remembered.
+- **APK builds**: the `Build APK` workflow uploads an installable debug APK as a workflow artifact.
