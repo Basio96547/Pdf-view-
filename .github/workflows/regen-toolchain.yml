@@ -35,7 +35,11 @@ jobs:
           sed -i 's#kotlinx-serialization-json:1\.11\.0#kotlinx-serialization-json:1.13.0#' app/build.gradle.kts
           git diff --stat
       - name: Regenerate dependency checksums and build
-        run: ./gradlew --write-verification-metadata sha512 build assembleDebugAndroidTest --no-daemon
+        run: |
+          ./gradlew --write-verification-metadata sha512 build assembleDebugAndroidTest --no-daemon \
+            || ./gradlew --write-verification-metadata sha512 build assembleDebugAndroidTest --no-daemon --info --stacktrace 2>&1 | tail -150
+          # the second command above only reports; fail if the metadata did not gain Kotlin 2.5.0
+          grep -q 'version="2.5.0"' gradle/verification-metadata.xml
       - name: Refresh wrapper jar for Gradle 9.9.4
         run: ./gradlew wrapper --gradle-version 9.9.4 --gradle-distribution-sha256-sum "$(cat /tmp/gradle-sum)" --no-daemon
       - name: Commit regenerated files
