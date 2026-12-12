@@ -104,6 +104,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -272,6 +273,8 @@ fun PdfViewerScreen(
     onWebViewDestroyed: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    // Strings for callbacks; read through LocalResources so they follow configuration changes.
+    val resources = LocalResources.current
     val activity = context as Activity
     val view = LocalView.current
     val density = LocalDensity.current
@@ -883,7 +886,7 @@ fun PdfViewerScreen(
             },
             onMakeCard = { note ->
                 viewModel.notes.editHighlight(highlight.id, note = note)
-                val back = note.ifBlank { context.getString(R.string.highlight_card_source, displayName, highlight.page) }
+                val back = note.ifBlank { resources.getString(R.string.highlight_card_source, displayName, highlight.page) }
                 ocrScope.launch(Dispatchers.IO) {
                     DeckStore(appContext).add(listOf(CardDraft(highlight.text, back)))
                     aiViewModel.refreshDeck()
@@ -904,13 +907,13 @@ fun PdfViewerScreen(
             },
             onEdit = { editingHighlight = it },
             onShare = {
-                val text = viewModel.notes.markdown(displayName) { context.getString(R.string.page_short, it) }
+                val text = viewModel.notes.markdown(displayName) { resources.getString(R.string.page_short, it) }
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_SUBJECT, displayName)
                     putExtra(Intent.EXTRA_TEXT, text)
                 }
-                context.startActivity(Intent.createChooser(send, context.getString(R.string.notes_share)))
+                context.startActivity(Intent.createChooser(send, resources.getString(R.string.notes_share)))
             },
             onDismiss = { showNotes = false }
         )
