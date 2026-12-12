@@ -52,6 +52,37 @@ object AiPrompts {
     fun clip(text: String): String =
         if (text.length <= MAX_CONTEXT_CHARS) text else text.substring(0, MAX_CONTEXT_CHARS)
 
+    /** Most characters of a whole document that are read; the rest is ignored. */
+    const val MAX_DOCUMENT_CHARS = 120_000
+
+    /** Size of the pieces a long document is cut into before they are condensed. */
+    const val CHUNK_CHARS = 5_000
+
+    /**
+     * Splits [text] into pieces of at most [size] characters, preferring to cut at blank lines,
+     * then line ends, then spaces, so sentences are kept together.
+     */
+    fun chunk(text: String, size: Int = CHUNK_CHARS): List<String> {
+        require(size > 0)
+        val chunks = mutableListOf<String>()
+        var rest = text.trim()
+        while (rest.length > size) {
+            val window = rest.substring(0, size)
+            val cut = listOf(window.lastIndexOf("\n\n"), window.lastIndexOf('\n'), window.lastIndexOf(' '))
+                .firstOrNull { it >= size / 2 } ?: size
+            chunks.add(rest.substring(0, cut).trim())
+            rest = rest.substring(cut).trim()
+        }
+        if (rest.isNotEmpty()) chunks.add(rest)
+        return chunks
+    }
+
+    /** Asks for compact study notes of one part of a long document. */
+    fun notes(part: String, index: Int, total: Int, language: String = answerLanguage()): String =
+        "This is part $index of $total of a lecture. Write compact study notes of it as short " +
+            "bullet points that keep every important definition, number, name and relationship. " +
+            "Use at most 12 bullets. ${styleRules(language)}\n\nContent:\n$part"
+
     private fun styleRules(language: String) =
         "Answer in $language. Keep technical and medical terms in English, followed by a short " +
             "$language gloss in parentheses when the answer is not in English. Be accurate and concise."

@@ -150,4 +150,6 @@
     <string name="ai_rating_hard">Hard</string>
     <string name="ai_rating_good">Good</string>
     <string name="ai_rating_easy">Easy</string>
+    <string name="ai_scope_page">Current page</string>
+    <string name="ai_scope_document">Whole document</string>
 </resources>

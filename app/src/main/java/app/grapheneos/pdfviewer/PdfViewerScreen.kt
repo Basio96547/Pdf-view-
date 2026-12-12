@@ -125,6 +125,7 @@ import app.grapheneos.pdfviewer.PdfJsChannel.Companion.MAX_ZOOM_RATIO
 import app.grapheneos.pdfviewer.PdfJsChannel.Companion.MIN_ZOOM_RATIO
 import app.grapheneos.pdfviewer.PdfViewer.Companion.PDF_MIME
 import app.grapheneos.pdfviewer.ai.AiPanel
+import app.grapheneos.pdfviewer.ai.AiPrompts
 import app.grapheneos.pdfviewer.ai.AiViewModel
 import app.grapheneos.pdfviewer.ai.AiWebView
 import app.grapheneos.pdfviewer.ai.PageAccess
@@ -279,6 +280,11 @@ fun PdfViewerScreen(
         PageAccess(
             pageText = {
                 viewModel.pageContent.requestText { js ->
+                    webView?.post { webView?.evaluateJavascript(js, null) }
+                }
+            },
+            documentText = {
+                viewModel.pageContent.requestDocumentText(AiPrompts.MAX_DOCUMENT_CHARS) { js ->
                     webView?.post { webView?.evaluateJavascript(js, null) }
                 }
             },

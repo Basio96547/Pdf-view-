@@ -39,6 +39,7 @@ enum class SelectionAction(@StringRes val labelRes: Int) {
 /** Access to the page currently shown in the viewer. */
 class PageAccess(
     val pageText: suspend () -> String,
+    val documentText: suspend () -> String,
     val pageImage: suspend () -> ByteArray?
 )
 
@@ -81,6 +82,9 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     val listening: StateFlow<Boolean> = _listening.asStateFlow()
 
     val askText = MutableStateFlow("")
+
+    /** When true, explain / translate / mind map / quiz / questions use the whole document. */
+    val wholeDocument = MutableStateFlow(false)
 
     private val _dueCards = MutableStateFlow<List<Flashcard>>(emptyList())
     val dueCards: StateFlow<List<Flashcard>> = _dueCards.asStateFlow()
@@ -218,11 +222,11 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
             AiTask.SimplifySelection -> answer(task, AiPrompts.simplify(input))
             AiTask.TranslateSelection -> answer(task, AiPrompts.translate(input))
             AiTask.Ask -> {
-                val pageText = access?.pageText().orEmpty()
+                val pageText = sourceText(task, access)
                 answer(task, AiPrompts.ask(input, pageText))
             }
             AiTask.Explain, AiTask.Translate, AiTask.MindMap, AiTask.Quiz -> {
-                val text = access?.pageText().orEmpty()
+                val text = sourceText(task, access)
                 if (text.isBlank()) {
                     _output.value = AiOutput.Failure(app.getString(R.string.ai_error_no_text))
                     return
@@ -249,6 +253,33 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                 answer(task, contents)
             }
         }
+    }
+
+    /** The text a task works on: the current page, or the whole document shortened to fit. */
+    private suspend fun sourceText(task: AiTask, access: PageAccess?): String {
+        if (access == null) return ""
+        if (!wholeDocument.value) return access.pageText()
+        _output.value = AiOutput.Working(task.titleRes, "")
+        var text = access.documentText()
+        // Long documents are condensed piece by piece until they fit the model's context.
+        var rounds = 0
+        while (text.length > AiPrompts.MAX_CONTEXT_CHARS && rounds < 3) {
+            val parts = AiPrompts.chunk(text)
+            val notes = StringBuilder()
+            parts.forEachIndexed { index, part ->
+                _output.value = AiOutput.Working(task.titleRes, "${index + 1} / ${parts.size}")
+                notes.append(collect(Contents.of(AiPrompts.notes(part, index + 1, parts.size)))).append("\n\n")
+            }
+            text = notes.toString().trim()
+            rounds++
+        }
+        return text
+    }
+
+    private suspend fun collect(contents: Contents): String {
+        val builder = StringBuilder()
+        AiEngine.generate(contents).collect { builder.append(it) }
+        return AiPrompts.cleanAnswer(builder.toString())
     }
 
     private suspend fun stream(contents: Contents, task: AiTask): String {

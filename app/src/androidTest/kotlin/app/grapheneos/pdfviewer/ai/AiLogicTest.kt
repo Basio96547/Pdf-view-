@@ -119,4 +119,27 @@ class AiLogicTest {
         assertEquals(1, lapsed.lapses)
         assertTrue(lapsed.stability < stabilityBefore)
     }
+
+    @Test
+    fun chunkKeepsAllTextAndRespectsSize() {
+        val paragraph = "Sentence one. Sentence two. Sentence three."
+        val text = (1..40).joinToString("\n\n") { "$it $paragraph" }
+        val parts = AiPrompts.chunk(text, 300)
+        assertTrue(parts.size > 1)
+        assertTrue(parts.all { it.length <= 300 })
+        val rejoined = parts.joinToString(" ").replace(Regex("\\s+"), " ")
+        assertEquals(text.replace(Regex("\\s+"), " "), rejoined)
+    }
+
+    @Test
+    fun chunkOfShortTextIsSingle() {
+        assertEquals(listOf("short"), AiPrompts.chunk("short", 300))
+        assertTrue(AiPrompts.chunk("   ", 300).isEmpty())
+    }
+
+    @Test
+    fun chunkSplitsTextWithoutSeparators() {
+        val parts = AiPrompts.chunk("x".repeat(1000), 400)
+        assertEquals(listOf(400, 400, 200), parts.map { it.length })
+    }
 }

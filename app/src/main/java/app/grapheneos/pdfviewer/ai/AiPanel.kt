@@ -219,8 +219,17 @@ private fun ToolsSection(
     val ready = state is EngineState.Ready
     val hasPage = pageAccess != null
 
+    val whole by viewModel.wholeDocument.collectAsStateWithLifecycle()
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (hasPage) {
+            FilterChip(
+                selected = whole,
+                onClick = { viewModel.wholeDocument.value = !whole },
+                label = {
+                    Text(stringResource(if (whole) R.string.ai_scope_document else R.string.ai_scope_page))
+                }
+            )
             ToolRow(
                 ToolSpec(R.string.ai_tool_explain, ready) { viewModel.run(AiTask.Explain, pageAccess) },
                 ToolSpec(R.string.ai_tool_translate, ready) { viewModel.run(AiTask.Translate, pageAccess) }

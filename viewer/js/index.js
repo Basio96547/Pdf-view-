@@ -352,6 +352,29 @@ globalThis.requestPageText = function (requestId) {
     });
 };
 
+globalThis.requestDocumentText = async function (requestId, maxChars) {
+    try {
+        const current = channel.getPage();
+        const parts = [];
+        let length = 0;
+        for (let number = 1; number <= pdfDoc.numPages && length < maxChars; number++) {
+            const page = await pdfDoc.getPage(number);
+            const text = joinTextItems((await page.getTextContent()).items);
+            if (number !== current) {
+                page.cleanup();
+            }
+            if (text) {
+                parts.push(text);
+                length += text.length + 2;
+            }
+        }
+        channel.onPageText(requestId, parts.join("\n\n").substring(0, maxChars));
+    } catch (error) {
+        console.log("requestDocumentText error: " + error);
+        channel.onPageText(requestId, "");
+    }
+};
+
 globalThis.requestPageImage = function (requestId, maxSide) {
     try {
         const size = fitSize(canvas.width, canvas.height, maxSide);

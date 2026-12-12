@@ -28,6 +28,19 @@ class PageContentBridge {
         }
     }
 
+    /** Text of the whole document (up to [maxChars]); reading many pages can take a while. */
+    suspend fun requestDocumentText(maxChars: Int, runScript: (String) -> Unit): String {
+        val id = nextId.getAndIncrement()
+        val deferred = CompletableDeferred<String>()
+        texts[id] = deferred
+        runScript("requestDocumentText($id, $maxChars)")
+        return try {
+            withTimeoutOrNull(DOCUMENT_TIMEOUT_MILLIS) { deferred.await() }.orEmpty()
+        } finally {
+            texts.remove(id)
+        }
+    }
+
     /** Returns JPEG bytes of the rendered page, or null when it is not available. */
     suspend fun requestImage(maxSide: Int, runScript: (String) -> Unit): ByteArray? {
         val id = nextId.getAndIncrement()
@@ -57,5 +70,6 @@ class PageContentBridge {
 
     private companion object {
         const val REQUEST_TIMEOUT_MILLIS = 15_000L
+        const val DOCUMENT_TIMEOUT_MILLIS = 120_000L
     }
 }

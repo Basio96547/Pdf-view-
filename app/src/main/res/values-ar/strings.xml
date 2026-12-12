@@ -153,4 +153,6 @@
     <string name="ai_rating_hard">صعب</string>
     <string name="ai_rating_good">جيد</string>
     <string name="ai_rating_easy">سهل</string>
+    <string name="ai_scope_page">الصفحة الحالية</string>
+    <string name="ai_scope_document">المحاضرة كاملة</string>
 </resources>
