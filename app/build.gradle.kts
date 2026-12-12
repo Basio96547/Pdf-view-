@@ -35,6 +35,17 @@ fun nativeSourceDir(name: String): File =
     layout.buildDirectory.dir("native-src/$name-${nativeSources.getValue(name).second}").get().asFile
 
 android {
+    // A fixed (public, debug-only) key so every debug build is signed the same way and installs
+    // over the previous one; the default debug key is generated anew on each CI machine.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     if (useKeystoreProperties) {
         signingConfigs {
             create("release") {
