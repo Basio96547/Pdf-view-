@@ -72,6 +72,7 @@
 
     <string name="library_title">ملفاتي</string>
     <string name="library_search_hint">ابحث في الأسماء ونصوص الملفات</string>
+    <string name="library_file_unavailable">هذا الملف لم يعد متاحاً. افتحه من جديد من مكان حفظه.</string>
     <string name="library_clear_search">مسح البحث</string>
     <string name="library_refresh">تحديث</string>
     <string name="library_sort_recent">الأحدث</string>

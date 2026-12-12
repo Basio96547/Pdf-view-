@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
@@ -73,7 +74,16 @@ class PdfViewModel(
 
     private val _numPages = MutableStateFlow(0)
     val numPages: StateFlow<Int> = _numPages.asStateFlow()
-    fun setNumPages(value: Int) { _numPages.value = value }
+    fun setNumPages(value: Int) {
+        _numPages.value = value
+        // A remembered page past the end (stale link or another file with the same key): the viewer
+        // shows page 1, so the state must say so too or paging and progress stop working.
+        if (value > 0) {
+            viewModelScope.launch {
+                if (page.value > value || page.value < 1) setPage(1)
+            }
+        }
+    }
 
     private val _documentLoaded = MutableStateFlow(false)
     val documentLoaded: StateFlow<Boolean> = _documentLoaded.asStateFlow()
@@ -109,7 +119,20 @@ class PdfViewModel(
     private val _invalidPasswordEvent = Channel<Unit>(Channel.BUFFERED)
     val invalidPasswordEvent: Flow<Unit> = _invalidPasswordEvent.receiveAsFlow()
 
+    // True from the first password request until the document opens: a cancelled prompt can then
+    // be brought back by tapping the page.
+    @Volatile var passwordAsked = false
+        private set
+
+    /** Shows the password prompt again after it was cancelled; returns whether it did. */
+    fun reopenPasswordPrompt(): Boolean {
+        if (!passwordAsked || _showPasswordDialog.value) return false
+        _showPasswordDialog.value = true
+        return true
+    }
+
     fun requestPasswordPrompt() {
+        passwordAsked = true
         _showPasswordDialog.value = true
         _passwordStatus.value = PasswordStatus.MissingPassword
     }
@@ -124,6 +147,7 @@ class PdfViewModel(
     }
 
     fun validated() {
+        passwordAsked = false
         _passwordStatus.value = PasswordStatus.Validated
         dismissPasswordPrompt()
     }
@@ -182,15 +206,21 @@ class PdfViewModel(
         }
     }
 
+    // Bumped for every new document, so work started for an old one cannot change the new one.
+    @Volatile private var outlineGeneration = 0
+
     fun clearOutline() {
+        outlineGeneration++
         _outline.value = OutlineStatus.NotLoaded
         outlineScope.coroutineContext.cancelChildren()
     }
 
     fun parseOutlineString(outlineString: String?) {
         if (outlineString != null) {
+            val generation = outlineGeneration
             outlineScope.launch {
-                _outline.value = OutlineStatus.Loaded(OutlineNode.parse(outlineString))
+                val parsed = OutlineNode.parse(outlineString)
+                if (generation == outlineGeneration) _outline.value = OutlineStatus.Loaded(parsed)
             }
         } else {
             _outline.value = OutlineStatus.Loaded(emptyList())
@@ -272,6 +302,11 @@ class PdfViewModel(
     private val _zoomRatio = MutableStateFlow(0f)
     val zoomRatio: StateFlow<Float> = _zoomRatio.asStateFlow()
     fun setZoomRatio(value: Float) { _zoomRatio.value = value }
+
+    /** Applies a pinch; ignored until the viewer has reported the document's zoom. */
+    fun scaleZoomRatio(factor: Float, min: Float, max: Float) {
+        _zoomRatio.update { current -> if (current <= 0f) current else (current * factor).coerceIn(min, max) }
+    }
 
     @Volatile var encryptedDocumentPassword: String = ""
     @Volatile var zoomFocusX = 0f
@@ -387,16 +422,25 @@ class PdfViewModel(
         dismissPasswordPrompt()
     }
 
+    // Bumped for every load, so a late error from the previous document is ignored.
+    @Volatile private var loadGeneration = 0
+
     fun prepareForLoad() {
+        loadGeneration++
+        passwordAsked = false
         documentPropertiesLoaded.set(false)
         _documentLoaded.value = false
         _zoomRatio.value = 0f
     }
 
     fun handleLoadError() {
+        val generation = loadGeneration
         maybeCloseInputStream()
         viewModelScope.launch {
+            if (generation != loadGeneration) return@launch
             resetDocumentState()
+            // Forget the broken file so turning the phone does not load it and fail again.
+            setUri(null)
         }
         postSnackbar(R.string.error_while_opening)
     }

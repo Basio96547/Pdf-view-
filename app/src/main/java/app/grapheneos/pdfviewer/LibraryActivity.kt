@@ -229,6 +229,14 @@ class LibraryActivity : ComponentActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             if (page > 0) putExtra(PdfViewer.EXTRA_PAGE, page)
         }
-        startActivity(intent)
+        // A file opened earlier from another app may no longer be readable (its access was only
+        // for that time), or may have been deleted.
+        try {
+            startActivity(intent)
+        } catch (_: SecurityException) {
+            toast(getString(R.string.library_file_unavailable))
+        } catch (_: android.content.ActivityNotFoundException) {
+            toast(getString(R.string.library_file_unavailable))
+        }
     }
 }

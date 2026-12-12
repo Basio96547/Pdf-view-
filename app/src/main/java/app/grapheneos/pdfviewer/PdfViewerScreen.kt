@@ -481,6 +481,8 @@ fun PdfViewerScreen(
         GestureHelper.attach(context, wv, object : GestureHelper.GestureListener {
             override fun onTapUp(): Boolean {
                 if (viewModel.uri.value == null) return false
+                // A locked document whose password prompt was cancelled: a tap asks again.
+                if (viewModel.reopenPasswordPrompt()) return true
                 // While writing, pen dots are strokes, not taps.
                 if (viewModel.ink.value.enabled) return true
                 wv.evaluateJavascript("takeMarkTap()") { tapped ->
@@ -528,10 +530,8 @@ fun PdfViewerScreen(
             }
 
             override fun onZoom(scaleFactor: Float, focusX: Float, focusY: Float) {
-                viewModel.setZoomRatio(
-                    (viewModel.zoomRatio.value * scaleFactor)
-                        .coerceIn(MIN_ZOOM_RATIO, MAX_ZOOM_RATIO)
-                )
+                if (viewModel.zoomRatio.value <= 0f) return
+                viewModel.scaleZoomRatio(scaleFactor, MIN_ZOOM_RATIO, MAX_ZOOM_RATIO)
                 viewModel.zoomFocusX = focusX
                 viewModel.zoomFocusY = focusY
                 wv.evaluateJavascript("onRenderPage(2)", null)

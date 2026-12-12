@@ -19,6 +19,9 @@ class PdfViewer : ComponentActivity() {
     companion object {
         private const val TAG = "PdfViewer"
         const val PDF_MIME = "application/pdf"
+
+        /** Types other apps send PDFs with; anything else is refused as not a PDF. */
+        val PDF_LIKE_TYPES = setOf(PDF_MIME, "application/x-pdf", "application/acrobat", "application/octet-stream")
         /** Page to open at (1-based), for search results and notes. */
         const val EXTRA_PAGE = "app.grapheneos.pdfviewer.PAGE"
     }
@@ -50,8 +53,9 @@ class PdfViewer : ComponentActivity() {
             } else {
                 intent.data
             }
-            // Many apps send PDFs as application/octet-stream (or x-pdf); trust the file itself.
-            if (type != null && type != PDF_MIME && !looksLikePdf(uri)) {
+            // Many apps send PDFs as application/octet-stream (or x-pdf); those are opened, and a file
+            // that is not really a PDF fails in the viewer with its usual error.
+            if (type != null && type !in PDF_LIKE_TYPES) {
                 initialMimeError = true
             } else {
                 if (type == null) {
@@ -76,20 +80,6 @@ class PdfViewer : ComponentActivity() {
                     onWebViewDestroyed = { webView = null }
                 )
             }
-        }
-    }
-
-    /** Whether the file at [uri] starts like a PDF ("%PDF" within its first bytes). */
-    private fun looksLikePdf(uri: Uri?): Boolean {
-        uri ?: return false
-        return try {
-            contentResolver.openInputStream(uri)?.use { input ->
-                val head = ByteArray(1024)
-                val read = input.read(head)
-                read > 4 && String(head, 0, read, Charsets.ISO_8859_1).contains("%PDF")
-            } ?: false
-        } catch (_: Exception) {
-            false
         }
     }
 

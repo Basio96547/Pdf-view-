@@ -20,6 +20,10 @@ let outlineAbort = new AbortController();
 let pageRendering = false;
 let renderPending = false;
 let renderPendingZoom = 0;
+// The kind of render in progress (0 page change, 1 zoom end, 2 pinch preview).
+let renderingZoom = 0;
+// Set while pdf.js waits for a password; calling it retries the same loading task.
+let passwordCallback = null;
 const canvas = document.getElementById("content");
 const container = document.getElementById("container");
 let orientationDegrees = 0;
@@ -87,7 +91,14 @@ function doPrerender(pageNumber, prerenderTrigger) {
     }
 }
 
-function display(newCanvas, zoom) {
+function display(newCanvas, zoom, pageNumber) {
+    // The overlays (text, highlights, ink, OCR) still belong to the previous image; hide them until
+    // the new page's layers are ready, so nothing is selected or drawn on the wrong page.
+    if (pageNumber !== shownPage) {
+        textLayerDiv.hidden = true;
+        annotations.hide();
+    }
+    shownPage = pageNumber;
     canvas.height = newCanvas.height;
     canvas.width = newCanvas.width;
     canvas.style.height = newCanvas.style.height;
@@ -170,6 +181,7 @@ function getDefaultZoomRatio(page, degrees) {
 
 function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
     pageRendering = true;
+    renderingZoom = prerender ? 0 : zoom;
     useRender = !prerender;
 
     newPageNumber = pageNumber;
@@ -180,12 +192,12 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
     for (let i = 0; !zoom && i < cache.length; i++) {
         const cached = cache[i];
         if (cached.pageNumber === pageNumber && cached.zoomRatio === newZoomRatio &&
-                cached.orientationDegrees === orientationDegrees) {
+                cached.orientationDegrees === orientationDegrees && cached.trimMargins === trimMargins) {
             if (useRender) {
                 cache.splice(i, 1);
                 cache.push(cached);
 
-                display(cached.canvas, zoom);
+                display(cached.canvas, zoom, pageNumber);
                 zoomRatio = newZoomRatio;
 
                 textLayerDiv.replaceWith(cached.textLayerDiv);
@@ -203,6 +215,8 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
         }
     }
 
+    // A render started before trimming was toggled must not be cached as the new state.
+    const trimAtStart = trimMargins;
     pdfDoc.getPage(pageNumber).then(ensureCropBox).then(function(page) {
         if (maybeRenderNextPage()) {
             return;
@@ -296,7 +310,7 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
                 if (!useRender || rendered) {
                     return;
                 }
-                display(newCanvas, zoom);
+                display(newCanvas, zoom, pageNumber);
                 rendered = true;
             }
             render();
@@ -326,10 +340,19 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
                     annotations.show(pageNumber, viewport);
                 }
 
+                const renderedTrim = trimAtStart;
+                for (let i = cache.length - 1; i >= 0; i--) {
+                    const old = cache[i];
+                    if (old.pageNumber === pageNumber && old.zoomRatio === newZoomRatio &&
+                            old.orientationDegrees === orientationDegrees && old.trimMargins === renderedTrim) {
+                        cache.splice(i, 1);
+                    }
+                }
                 if (cache.length === maxCached) {
                     cache.shift();
                 }
                 cache.push({
+                    trimMargins: renderedTrim,
                     pageNumber: pageNumber,
                     zoomRatio: newZoomRatio,
                     orientationDegrees: orientationDegrees,
@@ -344,7 +367,7 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
                 doPrerender(pageNumber, prerenderTrigger);
             }).catch(handleRenderingError);
         }).catch(handleRenderingError);
-    });
+    }).catch(handleRenderingError);
 }
 
 globalThis.onRenderPage = function (zoom) {
@@ -353,14 +376,20 @@ globalThis.onRenderPage = function (zoom) {
     }
 
     if (pageRendering) {
+        // The render in progress already shows this: keep it, unless it is only a pinch preview
+        // and a full render is now asked for.
         if (newPageNumber === channel.getPage() && newZoomRatio === channel.getZoomRatio() &&
-                orientationDegrees === channel.getDocumentOrientationDegrees()) {
+                orientationDegrees === channel.getDocumentOrientationDegrees() &&
+                !(renderingZoom === 2 && zoom !== 2)) {
             useRender = true;
+            renderPending = false;
             return;
         }
 
+        // Merge with a waiting request: a page change (0) beats a zoom end (1), which beats a
+        // pinch preview (2), so a pinch never cancels drawing the new page.
+        renderPendingZoom = renderPending ? Math.min(renderPendingZoom, zoom) : zoom;
         renderPending = true;
-        renderPendingZoom = zoom;
         if (task !== null) {
             task.cancel();
             task = null;
@@ -377,19 +406,30 @@ globalThis.isTextSelected = function () {
 };
 
 globalThis.getDocumentOutline = function () {
+    // Taken now: an abort that comes before getOutline() finishes must still stop this request.
+    const abort = outlineAbort;
+    const giveUp = function (error) {
+        console.log("outline error: " + error);
+        // Without an answer the outline would show as loading for ever.
+        if (!abort.signal.aborted) {
+            channel.setDocumentOutline(null);
+        }
+    };
     pdfDoc.getOutline().then(function(outline) {
-        getSimplifiedOutline(outline, outlineAbort, pdfDoc).then(function(outlineEntries) {
+        if (abort.signal.aborted) {
+            return;
+        }
+        getSimplifiedOutline(outline, abort, pdfDoc).then(function(outlineEntries) {
+            if (abort.signal.aborted) {
+                return;
+            }
             if (outlineEntries !== null) {
                 channel.setDocumentOutline(JSON.stringify(outlineEntries));
             } else {
                 channel.setDocumentOutline(null);
             }
-        }).catch(function(error) {
-            console.log("getSimplifiedOutline error: " + error);
-        });
-    }).catch(function(error) {
-        console.log("pdfDoc.getOutline error: " + error);
-    });
+        }).catch(giveUp);
+    }).catch(giveUp);
 };
 
 globalThis.abortDocumentOutline = function () {
@@ -554,6 +594,14 @@ globalThis.setReadingMode = function (mode) {
 };
 
 globalThis.loadDocument = function () {
+    if (passwordCallback !== null) {
+        // A password was asked for: give it to the same loading task instead of starting a new
+        // one (each new task starts another worker holding the whole file).
+        const retry = passwordCallback;
+        passwordCallback = null;
+        retry(channel.getPassword());
+        return;
+    }
     userZoomed = false;
     applyReadingMode(channel.getReadingMode());
     const pdfPassword = channel.getPassword();
@@ -579,7 +627,8 @@ globalThis.loadDocument = function () {
         standardFontDataUrl: "https://localhost/viewer/standard_fonts/",
         wasmUrl: "https://localhost/viewer/wasm/"
     });
-    loadingTask.onPassword = (_, error) => {
+    loadingTask.onPassword = (updatePassword, error) => {
+        passwordCallback = updatePassword;
         if (error === PasswordResponses.NEED_PASSWORD) {
             channel.showPasswordPrompt();
         } else if (error === PasswordResponses.INCORRECT_PASSWORD) {
@@ -644,6 +693,8 @@ globalThis.setTrimMargins = function (enabled) {
     }
     trimMargins = enabled;
     cache.length = 0;
+    // OCR boxes are fractions of the old image, which trimming changes.
+    ocrResults.clear();
     if (pdfDoc === null) {
         return;
     }
