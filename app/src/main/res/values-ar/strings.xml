@@ -155,4 +155,17 @@
     <string name="ai_rating_easy">سهل</string>
     <string name="ai_scope_page">الصفحة الحالية</string>
     <string name="ai_scope_document">المحاضرة كاملة</string>
+    <string name="action_ocr">تحديد النص داخل الصور (OCR)</string>
+    <string name="ocr_running">جارٍ قراءة النص في هذه الصفحة…</string>
+    <string name="ocr_failed">تعذّرت قراءة النص في هذه الصفحة</string>
+    <string name="ocr_none">لم يُعثر على نص جديد داخل صور هذه الصفحة</string>
+    <plurals name="ocr_done">
+        <item quantity="zero">لم يُعثر على أسطر</item>
+        <item quantity="one">وُجد سطر واحد داخل الصور. اضغط عليه مطولًا لتحديده.</item>
+        <item quantity="two">وُجد سطران داخل الصور. اضغط عليهما مطولًا لتحديدهما.</item>
+        <item quantity="few">وُجدت %1$d أسطر داخل الصور. اضغط عليها مطولًا لتحديدها.</item>
+        <item quantity="many">وُجد %1$d سطرًا داخل الصور. اضغط عليها مطولًا لتحديدها.</item>
+        <item quantity="other">وُجد %1$d سطر داخل الصور. اضغط عليها مطولًا لتحديدها.</item>
+    </plurals>
+    <string name="ai_ocr_empty">لم يُعثر على نص في هذه الصفحة</string>
 </resources>

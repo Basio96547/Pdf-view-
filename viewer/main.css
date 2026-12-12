@@ -6,3 +6,37 @@
 html.reading-paper #content {
     mix-blend-mode: multiply;
 }
+
+/* Text recognized in pictures (OCR), laid over the page as invisible selectable text. */
+#container .ocrLayer {
+    grid-row-start: 1;
+    grid-column-start: 1;
+    position: relative;
+    z-index: 1;
+    overflow: clip;
+    line-height: 1;
+    pointer-events: none;
+}
+
+#container .ocrLayer[hidden] {
+    display: none;
+}
+
+.ocrLayer > span {
+    position: absolute;
+    white-space: pre;
+    color: transparent;
+    font-family: sans-serif;
+    transform-origin: 0% 0%;
+    cursor: text;
+    pointer-events: auto;
+}
+
+.ocrLayer ::selection {
+    background: rgba(0 0 255 / 0.25);
+    background: color-mix(in srgb, AccentColor, transparent 75%);
+}
+
+.ocrLayer br::selection {
+    background: transparent;
+}

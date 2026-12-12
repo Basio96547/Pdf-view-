@@ -152,4 +152,13 @@
     <string name="ai_rating_easy">Easy</string>
     <string name="ai_scope_page">Current page</string>
     <string name="ai_scope_document">Whole document</string>
+    <string name="action_ocr">Select text in pictures (OCR)</string>
+    <string name="ocr_running">Reading the text on this page…</string>
+    <string name="ocr_failed">Could not read the text on this page</string>
+    <string name="ocr_none">No new text found in the pictures on this page</string>
+    <plurals name="ocr_done">
+        <item quantity="one">Found 1 line in the pictures. Long-press it to select it.</item>
+        <item quantity="other">Found %1$d lines in the pictures. Long-press them to select them.</item>
+    </plurals>
+    <string name="ai_ocr_empty">No text found on this page</string>
 </resources>

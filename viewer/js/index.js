@@ -8,6 +8,7 @@ import {
 import { getSimplifiedOutline } from "./outline.js";
 import { applyReadingMode } from "./paper.js";
 import { fitSize, joinTextItems } from "./ai.js";
+import { dropCoveredLines, fillOcrLayer, parseOcrLines } from "./ocr.js";
 
 GlobalWorkerOptions.workerSrc = "/viewer/js/worker.js";
 
@@ -21,6 +22,12 @@ const container = document.getElementById("container");
 let orientationDegrees = 0;
 let zoomRatio = 1;
 let textLayerDiv = document.getElementById("text");
+const ocrLayer = document.getElementById("ocr");
+// OCR lines per "page:orientation", and the page each pending OCR request was made for.
+const ocrResults = new Map();
+const ocrRequests = new Map();
+let shownPage = 0;
+let measureContext = null;
 let task = null;
 
 let newPageNumber = 0;
@@ -70,6 +77,7 @@ function display(newCanvas, zoom) {
     canvas.style.height = newCanvas.style.height;
     canvas.style.width = newCanvas.style.width;
     canvas.getContext("2d", { alpha: false }).drawImage(newCanvas, 0, 0);
+    ocrLayer.hidden = true;
     if (!zoom) {
         scrollTo(0, 0);
     }
@@ -130,6 +138,7 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
                 setLayerTransform(cached.pageWidth, cached.pageHeight, textLayerDiv);
                 container.style.setProperty("--scale-factor", newZoomRatio.toString());
                 textLayerDiv.hidden = false;
+                updateOcrLayer(pageNumber);
             }
 
             pageRendering = false;
@@ -183,6 +192,7 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
 
             if (zoom === 2) {
                 textLayerDiv.hidden = true;
+                ocrLayer.hidden = true;
                 pageRendering = false;
                 return;
             }
@@ -258,6 +268,7 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
                     textLayerDiv = newTextLayerDiv;
                     container.style.setProperty("--scale-factor", newZoomRatio.toString());
                     textLayerDiv.hidden = false;
+                    updateOcrLayer(pageNumber);
                 }
 
                 if (cache.length === maxCached) {
@@ -375,18 +386,105 @@ globalThis.requestDocumentText = async function (requestId, maxChars) {
     }
 };
 
+function measureText(text, fontSize) {
+    if (measureContext === null) {
+        measureContext = document.createElement("canvas").getContext("2d");
+    }
+    measureContext.font = fontSize + "px sans-serif";
+    return measureContext.measureText(text).width;
+}
+
+/** Shows the recognized text of the page on screen, if there is any, laid over the page. */
+function updateOcrLayer(pageNumber) {
+    shownPage = pageNumber;
+    const lines = ocrResults.get(pageNumber + ":" + orientationDegrees);
+    if (lines === undefined || lines.length === 0) {
+        ocrLayer.replaceChildren();
+        ocrLayer.hidden = true;
+        return;
+    }
+    const width = parseFloat(canvas.style.width) || canvas.clientWidth;
+    const height = parseFloat(canvas.style.height) || canvas.clientHeight;
+    ocrLayer.style.width = width + "px";
+    ocrLayer.style.height = height + "px";
+    setLayerTransform(width, height, ocrLayer);
+    fillOcrLayer(ocrLayer, lines, width, height, measureText);
+    ocrLayer.hidden = false;
+}
+
+/** Boxes of the PDF's own text on screen, as fractions of the page picture. */
+function existingTextRects() {
+    const box = canvas.getBoundingClientRect();
+    const cs = globalThis.getComputedStyle(canvas);
+    const left = box.left + (parseFloat(cs.paddingLeft) || 0);
+    const top = box.top + (parseFloat(cs.paddingTop) || 0);
+    const width = parseFloat(canvas.style.width) || canvas.clientWidth;
+    const height = parseFloat(canvas.style.height) || canvas.clientHeight;
+    if (width <= 0 || height <= 0) {
+        return [];
+    }
+    const rects = [];
+    for (const span of textLayerDiv.querySelectorAll("span")) {
+        if (span.textContent.trim() === "") {
+            continue;
+        }
+        const r = span.getBoundingClientRect();
+        rects.push({
+            left: (r.left - left) / width,
+            top: (r.top - top) / height,
+            right: (r.right - left) / width,
+            bottom: (r.bottom - top) / height,
+        });
+    }
+    return rects;
+}
+
+function pageImageBase64(maxSide) {
+    const size = fitSize(canvas.width, canvas.height, maxSide);
+    const copy = document.createElement("canvas");
+    copy.width = size.width;
+    copy.height = size.height;
+    const context = copy.getContext("2d", { alpha: false });
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, size.width, size.height);
+    context.drawImage(canvas, 0, 0, size.width, size.height);
+    const dataUrl = copy.toDataURL("image/jpeg", 0.9);
+    return dataUrl.substring(dataUrl.indexOf(",") + 1);
+}
+
+/** Sends a picture of the page for OCR; the result comes back through applyOcrResult. */
+globalThis.requestOcrImage = function (requestId, maxSide) {
+    try {
+        ocrRequests.set(requestId, {
+            page: shownPage || channel.getPage(),
+            orientation: orientationDegrees,
+        });
+        channel.onPageImage(requestId, pageImageBase64(maxSide));
+    } catch (error) {
+        console.log("requestOcrImage error: " + error);
+        channel.onPageImage(requestId, "");
+    }
+};
+
+/** Lays the recognized lines over the page. Returns how many lines were added. */
+globalThis.applyOcrResult = function (requestId, value) {
+    const request = ocrRequests.get(requestId);
+    ocrRequests.delete(requestId);
+    if (request === undefined) {
+        return 0;
+    }
+    const onScreen = request.page === shownPage && request.orientation === orientationDegrees;
+    const lines = dropCoveredLines(parseOcrLines(value), onScreen ? existingTextRects() : []);
+    ocrResults.set(request.page + ":" + request.orientation, lines);
+    if (onScreen) {
+        updateOcrLayer(shownPage);
+    }
+    return lines.length;
+};
+
 globalThis.requestPageImage = function (requestId, maxSide) {
     try {
-        const size = fitSize(canvas.width, canvas.height, maxSide);
-        const copy = document.createElement("canvas");
-        copy.width = size.width;
-        copy.height = size.height;
-        const context = copy.getContext("2d", { alpha: false });
-        context.fillStyle = "#ffffff";
-        context.fillRect(0, 0, size.width, size.height);
-        context.drawImage(canvas, 0, 0, size.width, size.height);
-        const dataUrl = copy.toDataURL("image/jpeg", 0.85);
-        channel.onPageImage(requestId, dataUrl.substring(dataUrl.indexOf(",") + 1));
+        channel.onPageImage(requestId, pageImageBase64(maxSide));
     } catch (error) {
         console.log("requestPageImage error: " + error);
         channel.onPageImage(requestId, "");
@@ -456,6 +554,7 @@ globalThis.onresize = () => {
     // clientWidth and clientHeight include the canvas padding.
     const canvasStyle = globalThis.getComputedStyle(canvas);
     setLayerTransform(parseFloat(canvasStyle.width), parseFloat(canvasStyle.height), textLayerDiv);
+    setLayerTransform(parseFloat(canvasStyle.width), parseFloat(canvasStyle.height), ocrLayer);
     if (pdfDoc !== null && !userZoomed) {
         const pageNumber = channel.getPage();
         pdfDoc.getPage(pageNumber).then(function(page) {

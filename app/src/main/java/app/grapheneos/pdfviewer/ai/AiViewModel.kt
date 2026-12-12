@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.grapheneos.pdfviewer.R
+import app.grapheneos.pdfviewer.ocr.OcrEngine
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import kotlinx.coroutines.CancellationException
@@ -40,7 +41,8 @@ enum class SelectionAction(@StringRes val labelRes: Int) {
 class PageAccess(
     val pageText: suspend () -> String,
     val documentText: suspend () -> String,
-    val pageImage: suspend () -> ByteArray?
+    /** JPEG of the page as shown, with its longest side at most the given size. */
+    val pageImage: suspend (maxSide: Int) -> ByteArray?
 )
 
 sealed interface AiOutput {
@@ -199,7 +201,8 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     fun run(task: AiTask, access: PageAccess?, input: String = "") {
         job?.cancel()
         job = viewModelScope.launch {
-            if (!AiEngine.isReady) {
+            // Text extraction uses on-device OCR and works without a model.
+            if (task != AiTask.ExtractText && !AiEngine.isReady) {
                 _output.value = AiOutput.Failure(app.getString(R.string.ai_error_no_model))
                 return@launch
             }
@@ -238,19 +241,31 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                     else -> quiz(text)
                 }
             }
-            AiTask.Visual, AiTask.ExtractText -> {
+            AiTask.Visual -> {
                 if (!AiEngine.supportsImages) {
                     _output.value = AiOutput.Failure(app.getString(R.string.ai_error_no_images))
                     return
                 }
-                val image = access?.pageImage()
+                val image = access?.pageImage(VISION_IMAGE_SIDE)
                 if (image == null) {
                     _output.value = AiOutput.Failure(app.getString(R.string.ai_error_no_page))
                     return
                 }
-                val prompt = if (task == AiTask.Visual) AiPrompts.describeVisuals() else AiPrompts.extractText()
-                val contents = Contents.of(Content.ImageBytes(image), Content.Text(prompt))
+                val contents = Contents.of(Content.ImageBytes(image), Content.Text(AiPrompts.describeVisuals()))
                 answer(task, contents)
+            }
+            AiTask.ExtractText -> {
+                val image = access?.pageImage(OCR_IMAGE_SIDE)
+                if (image == null) {
+                    _output.value = AiOutput.Failure(app.getString(R.string.ai_error_no_page))
+                    return
+                }
+                val lines = OcrEngine.recognize(app, image)
+                _output.value = when {
+                    lines == null -> AiOutput.Failure(app.getString(R.string.ocr_failed))
+                    lines.isEmpty() -> AiOutput.Failure(app.getString(R.string.ai_ocr_empty))
+                    else -> AiOutput.Answer(task.titleRes, lines.joinToString("\n") { it.text })
+                }
             }
         }
     }
@@ -352,6 +367,14 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // endregion
+
+    companion object {
+        /** Longest side of the page picture sent to a vision model. */
+        const val VISION_IMAGE_SIDE = 1280
+
+        /** Longest side of the page picture used for OCR; small text needs more pixels. */
+        const val OCR_IMAGE_SIDE = 2500
+    }
 
     override fun onCleared() {
         job?.cancel()

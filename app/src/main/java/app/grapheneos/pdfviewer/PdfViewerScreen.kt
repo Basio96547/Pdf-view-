@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -80,6 +81,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -131,6 +133,7 @@ import app.grapheneos.pdfviewer.ai.AiWebView
 import app.grapheneos.pdfviewer.ai.PageAccess
 import app.grapheneos.pdfviewer.ai.SelectionAction
 import app.grapheneos.pdfviewer.ai.decodeJsString
+import app.grapheneos.pdfviewer.ocr.OcrEngine
 import app.grapheneos.pdfviewer.outline.OutlineScreen
 import app.grapheneos.pdfviewer.properties.DocumentProperty
 import app.grapheneos.pdfviewer.ui.darkTopAppBarColors
@@ -288,8 +291,8 @@ fun PdfViewerScreen(
                     webView?.post { webView?.evaluateJavascript(js, null) }
                 }
             },
-            pageImage = {
-                viewModel.pageContent.requestImage(1280) { js ->
+            pageImage = { maxSide ->
+                viewModel.pageContent.requestImage(maxSide) { js ->
                     webView?.post { webView?.evaluateJavascript(js, null) }
                 }
             }
@@ -302,6 +305,36 @@ fun PdfViewerScreen(
         }
     }
     val currentSelectionAction by rememberUpdatedState(onSelectionAction)
+    val ocrScope = rememberCoroutineScope()
+    var ocrRunning by remember { mutableStateOf(false) }
+    val ocrRunningMessage = stringResource(R.string.ocr_running)
+    val ocrFailedMessage = stringResource(R.string.ocr_failed)
+    val appContext = LocalContext.current.applicationContext
+    // Recognizes text inside pictures on the page and lays it over the page as selectable text.
+    val onOcr: () -> Unit = {
+        val view = webView
+        if (!ocrRunning && view != null) {
+            ocrRunning = true
+            viewModel.postSnackbar(ocrRunningMessage)
+            ocrScope.launch {
+                try {
+                    val image = viewModel.pageContent.requestOcrImage(AiViewModel.OCR_IMAGE_SIDE) { js ->
+                        view.post { view.evaluateJavascript(js, null) }
+                    }
+                    val lines = image?.let { OcrEngine.recognize(appContext, it.second) }
+                    if (image == null || lines == null) {
+                        viewModel.postSnackbar(ocrFailedMessage)
+                    } else {
+                        view.evaluateJavascript(
+                            "applyOcrResult(${image.first}, ${OcrEngine.toJson(lines)})"
+                        ) { value -> viewModel.postOcrResult(value?.toIntOrNull() ?: 0) }
+                    }
+                } finally {
+                    ocrRunning = false
+                }
+            }
+        }
+    }
 
     LifecycleResumeEffect(Unit) {
         webViewRelease = getWebViewRelease()
@@ -589,6 +622,7 @@ fun PdfViewerScreen(
                 },
                 onCustomZoom = { showCustomZoom = true },
                 onReadingMode = { showReadingMode = true },
+                onOcr = onOcr,
                 onAi = { showAi = true },
                 onOutline = { showOutline = true },
                 onShare = { shareDocument(context, viewModel) },
@@ -902,6 +936,7 @@ private fun PdfTopAppBar(
     onZoomOut: () -> Unit,
     onCustomZoom: () -> Unit,
     onReadingMode: () -> Unit,
+    onOcr: () -> Unit,
     onAi: () -> Unit,
     onOutline: () -> Unit,
     onShare: () -> Unit,
@@ -1026,6 +1061,14 @@ private fun PdfTopAppBar(
                         enabled = enabled,
                         leadingIcon = {
                             Icon(Icons.Outlined.Description, contentDescription = null)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_ocr)) },
+                        onClick = { onMenuToggle(false); onOcr() },
+                        enabled = enabled,
+                        leadingIcon = {
+                            Icon(Icons.Outlined.DocumentScanner, contentDescription = null)
                         }
                     )
                     if (hasOutline) {

@@ -42,11 +42,27 @@ class PageContentBridge {
     }
 
     /** Returns JPEG bytes of the rendered page, or null when it is not available. */
-    suspend fun requestImage(maxSide: Int, runScript: (String) -> Unit): ByteArray? {
+    suspend fun requestImage(maxSide: Int, runScript: (String) -> Unit): ByteArray? =
+        image("requestPageImage", nextId.getAndIncrement(), maxSide, runScript)
+
+    /**
+     * Like [requestImage], for OCR: the viewer remembers which page the picture shows, and the
+     * returned id is passed back to `applyOcrResult` to lay the recognized text over that page.
+     */
+    suspend fun requestOcrImage(maxSide: Int, runScript: (String) -> Unit): Pair<Int, ByteArray>? {
         val id = nextId.getAndIncrement()
+        return image("requestOcrImage", id, maxSide, runScript)?.let { id to it }
+    }
+
+    private suspend fun image(
+        function: String,
+        id: Int,
+        maxSide: Int,
+        runScript: (String) -> Unit
+    ): ByteArray? {
         val deferred = CompletableDeferred<String>()
         images[id] = deferred
-        runScript("requestPageImage($id, $maxSide)")
+        runScript("$function($id, $maxSide)")
         val encoded = try {
             withTimeoutOrNull(REQUEST_TIMEOUT_MILLIS) { deferred.await() }
         } finally {

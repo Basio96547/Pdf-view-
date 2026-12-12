@@ -40,9 +40,10 @@ describe("text layer alignment on resize", () => {
             style: { width: `${width}px`, height: `${height}px`, ...padding },
         };
         const textLayer = { style: {} };
+        const ocrLayer = { style: {} };
         vi.stubGlobal("document", {
             body: { clientWidth: 600, clientHeight: 800 },
-            getElementById: (id) => ({ content: canvas, text: textLayer, container: {} })[id],
+            getElementById: (id) => ({ content: canvas, text: textLayer, ocr: ocrLayer, container: {} })[id],
         });
         vi.stubGlobal("getComputedStyle", () => canvas.style);
 
@@ -50,5 +51,7 @@ describe("text layer alignment on resize", () => {
         globalThis.onresize();
 
         expect(textLayer.style.translate).toBe(translation);
+        // Text recognized in pictures moves with the page too.
+        expect(ocrLayer.style.translate).toBe(translation);
     });
 });

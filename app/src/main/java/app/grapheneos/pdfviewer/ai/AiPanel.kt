@@ -240,7 +240,8 @@ private fun ToolsSection(
             )
             ToolRow(
                 ToolSpec(R.string.ai_tool_visual, ready) { viewModel.run(AiTask.Visual, pageAccess) },
-                ToolSpec(R.string.ai_tool_ocr, ready) { viewModel.run(AiTask.ExtractText, pageAccess) }
+                // OCR runs on the device without a model.
+                ToolSpec(R.string.ai_tool_ocr, true) { viewModel.run(AiTask.ExtractText, pageAccess) }
             )
         }
         ToolRow(

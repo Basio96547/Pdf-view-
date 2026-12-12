@@ -240,6 +240,17 @@ class PdfViewModel(
         _snackbarEvent.trySend(SnackbarEvent(text))
     }
 
+    /** Tells the user how many lines OCR laid over the page. */
+    fun postOcrResult(lines: Int) {
+        val resources = getApplication<Application>().resources
+        val message = if (lines > 0) {
+            resources.getQuantityString(R.plurals.ocr_done, lines, lines)
+        } else {
+            resources.getString(R.string.ocr_none)
+        }
+        _snackbarEvent.trySend(SnackbarEvent(message, long = true))
+    }
+
 
     val documentPropertiesLoaded = AtomicBoolean(false)
     private var documentPropertiesJob: Job? = null
