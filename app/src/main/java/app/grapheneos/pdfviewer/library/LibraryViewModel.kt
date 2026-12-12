@@ -154,7 +154,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             return when (sort) {
-                LibrarySort.Recent -> filtered.sortedByDescending { it.modifiedSeconds }
+                LibrarySort.Recent -> filtered.sortedWith(
+                    compareByDescending<PdfFile> { it.modifiedSeconds }.thenByDescending { it.id }
+                )
                 LibrarySort.Name -> filtered.sortedBy { it.name.lowercase(Locale.getDefault()) }
                 LibrarySort.Size -> filtered.sortedByDescending { it.sizeBytes }
             }

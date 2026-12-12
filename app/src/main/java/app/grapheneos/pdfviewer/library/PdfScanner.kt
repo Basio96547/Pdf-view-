@@ -38,6 +38,7 @@ object PdfScanner {
             MediaStore.Files.FileColumns.DISPLAY_NAME,
             MediaStore.Files.FileColumns.SIZE,
             MediaStore.Files.FileColumns.DATE_MODIFIED,
+            MediaStore.Files.FileColumns.DATE_ADDED,
             MediaStore.Files.FileColumns.DATA
         )
         val selection = "${MediaStore.Files.FileColumns.MIME_TYPE} = ? OR " +
@@ -52,6 +53,7 @@ object PdfScanner {
             val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
             val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
+            val addedColumn = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_ADDED)
             val dataColumn = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA)
 
             while (cursor.moveToNext()) {
@@ -71,7 +73,9 @@ object PdfScanner {
                         name = name,
                         folder = displayFolder(path),
                         sizeBytes = size,
-                        modifiedSeconds = cursor.getLong(dateColumn)
+                        // A file copied or downloaded keeps its old modified date, so the newest of the two
+                        // dates says when it really arrived.
+                        modifiedSeconds = maxOf(cursor.getLong(dateColumn), cursor.getLong(addedColumn))
                     )
                 )
             }
