@@ -40,6 +40,7 @@ import app.grapheneos.pdfviewer.library.LibraryScreen
 import app.grapheneos.pdfviewer.library.LibraryViewModel
 import app.grapheneos.pdfviewer.library.PdfScanner
 import app.grapheneos.pdfviewer.ui.PdfViewerTheme
+import app.grapheneos.pdfviewer.ui.preferHighRefreshRate
 
 /** Launcher screen: lists every PDF on the phone with a search bar. */
 class LibraryActivity : ComponentActivity() {
@@ -84,6 +85,7 @@ class LibraryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        preferHighRefreshRate()
         hasAccess = PdfScanner.hasStorageAccess(this)
         if (savedInstanceState == null) handleReviewIntent(intent)
 

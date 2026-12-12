@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.annotation.VisibleForTesting
 import app.grapheneos.pdfviewer.ui.PdfViewerTheme
+import app.grapheneos.pdfviewer.ui.preferHighRefreshRate
 import app.grapheneos.pdfviewer.viewModel.PdfViewModel
 
 class PdfViewer : ComponentActivity() {
@@ -41,6 +42,7 @@ class PdfViewer : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        preferHighRefreshRate()
 
         var initialMimeError = false
         if (savedInstanceState == null &&
