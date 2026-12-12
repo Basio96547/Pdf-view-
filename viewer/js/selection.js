@@ -4,6 +4,8 @@
 // "selecting" layer: an invisible block that sits next to the selection edge and catches the
 // pointer in the gaps, so the selection stays on the nearest text.
 
+import { mergeLineRects } from "./marks.js";
+
 const START_TO_START = 0;
 const END_TO_END = 2;
 const TEXT_NODE = 3;
@@ -41,6 +43,69 @@ export function edgeElement(range, atStart) {
 }
 
 /**
+ * One bar per line from the boxes of the selected characters. Arabic PDFs often place every letter
+ * and every vowel mark in its own box, each a little higher or lower; painted one by one they look
+ * like a broken comb. Boxes that are mostly on the same line become one even bar.
+ * @param {{left: number, top: number, right: number, bottom: number}[]} rects
+ */
+export function selectionBars(rects) {
+    const boxes = rects.filter((r) => r.right - r.left > 0.5 && r.bottom - r.top > 0.5);
+    if (boxes.length === 0) {
+        return [];
+    }
+    // Ignore boxes far taller than a typical letter (a stray block or a whole-page element).
+    const heights = boxes.map((r) => r.bottom - r.top).sort((a, b) => a - b);
+    const typical = heights[Math.floor(heights.length / 2)];
+    const sized = boxes.filter((r) => r.bottom - r.top <= typical * 3);
+    // Letters make the lines; small boxes (vowel marks above or below a letter) only widen the
+    // line they belong to, so every bar keeps the height of its letters.
+    const isMark = (r) => r.bottom - r.top < typical * 0.6;
+    const lines = mergeLineRects(sized.filter((r) => !isMark(r)));
+    for (const mark of sized.filter(isMark)) {
+        const middle = (mark.top + mark.bottom) / 2;
+        let best = null;
+        let bestDistance = typical;
+        for (const line of lines) {
+            const distance = middle < line.top ? line.top - middle : Math.max(0, middle - line.bottom);
+            if (distance <= bestDistance) {
+                best = line;
+                bestDistance = distance;
+            }
+        }
+        if (best !== null) {
+            best.left = Math.min(best.left, mark.left);
+            best.right = Math.max(best.right, mark.right);
+        }
+    }
+    // A little padding so the bars of one paragraph read as a block.
+    return lines.map((r) => ({
+        left: r.left - 1,
+        top: r.top - 1,
+        right: r.right + 1,
+        bottom: r.bottom + 1,
+    }));
+}
+
+/** Screen boxes of the characters [range] covers, text only (no element boxes). */
+function characterRects(doc, range) {
+    const rects = [];
+    const root = range.commonAncestorContainer;
+    const walker = doc.createTreeWalker(root.nodeType === TEXT_NODE ? root.parentNode : root, 4);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        if (!range.intersectsNode(node)) {
+            continue;
+        }
+        const part = doc.createRange();
+        part.setStart(node, node === range.startContainer ? range.startOffset : 0);
+        part.setEnd(node, node === range.endContainer ? range.endOffset : node.length);
+        for (const r of part.getClientRects()) {
+            rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+        }
+    }
+    return rects;
+}
+
+/**
  * Starts guarding selections made in text layers.
  * @param {Document} doc
  * @returns {() => void} stops guarding
@@ -50,6 +115,30 @@ export function guardSelection(doc) {
     const catchers = new WeakMap();
     let active = new Set();
     let previous = null;
+
+    // Our own selection colour: even bars per line, drawn over the page (see selectionBars).
+    let paint = null;
+    function clearPaint() {
+        paint?.replaceChildren();
+    }
+    function paintRange(range) {
+        if (paint === null) {
+            paint = doc.createElement("div");
+            paint.className = "selectionPaint";
+            doc.body.append(paint);
+        }
+        const x = doc.defaultView?.scrollX ?? 0;
+        const y = doc.defaultView?.scrollY ?? 0;
+        const bars = selectionBars(characterRects(doc, range)).map(function (r) {
+            const bar = doc.createElement("div");
+            bar.style.left = (r.left + x) + "px";
+            bar.style.top = (r.top + y) + "px";
+            bar.style.width = (r.right - r.left) + "px";
+            bar.style.height = (r.bottom - r.top) + "px";
+            return bar;
+        });
+        paint.replaceChildren(...bars);
+    }
 
     function catcherFor(layer) {
         let catcher = catchers.get(layer);
@@ -85,6 +174,7 @@ export function guardSelection(doc) {
             }
             active = new Set();
             previous = null;
+            clearPaint();
             return;
         }
 
@@ -101,10 +191,16 @@ export function guardSelection(doc) {
             }
         }
         active = now;
+        if (now.size === 0) {
+            clearPaint();
+        }
 
         const range = selection.getRangeAt(0);
         const atStart = movesStart(range, previous);
         previous = range.cloneRange();
+        if (now.size > 0) {
+            paintRange(range);
+        }
 
         const edge = edgeElement(range, atStart);
         const layer = edge?.parentElement?.closest(".textLayer, .ocrLayer");

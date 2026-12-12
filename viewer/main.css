@@ -97,3 +97,27 @@ html.reading-paper #content {
     user-select: text;
     -webkit-touch-callout: none;
 }
+
+/* The selection is painted by selection.js as one even bar per line; the browser's own colour,
+   one box per letter in Arabic PDFs, is hidden. */
+.textLayer ::selection,
+.ocrLayer ::selection {
+    background: transparent;
+}
+
+.selectionPaint {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    z-index: 3;
+    pointer-events: none;
+}
+
+.selectionPaint > div {
+    position: absolute;
+    border-radius: 3px;
+    background: rgb(26 115 232 / 0.28);
+    mix-blend-mode: multiply;
+}
