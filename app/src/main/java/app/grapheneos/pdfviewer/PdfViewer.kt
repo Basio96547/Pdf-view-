@@ -1,6 +1,7 @@
 package app.grapheneos.pdfviewer
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.webkit.WebView
@@ -43,20 +44,20 @@ class PdfViewer : ComponentActivity() {
             (intent.action == Intent.ACTION_VIEW || intent.action == Intent.ACTION_SEND)
         ) {
             val type = intent.type
-            if (type != null && type != PDF_MIME) {
+            val uri = if (intent.action == Intent.ACTION_SEND) {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+            } else {
+                intent.data
+            }
+            // Many apps send PDFs as application/octet-stream (or x-pdf); trust the file itself.
+            if (type != null && type != PDF_MIME && !looksLikePdf(uri)) {
                 initialMimeError = true
             } else {
                 if (type == null) {
                     Log.w(TAG, "MIME type is null, but we'll try to load it anyway")
                 }
-                viewModel.setUri(
-                    if (intent.action == Intent.ACTION_SEND) {
-                        @Suppress("DEPRECATION")
-                        intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri
-                    } else {
-                        intent.data
-                    }
-                )
+                viewModel.setUri(uri)
                 viewModel.resetDocumentState()
                 viewModel.identifyDocument(intent.getIntExtra(EXTRA_PAGE, 0).takeIf { it > 0 })
             }
@@ -75,6 +76,20 @@ class PdfViewer : ComponentActivity() {
                     onWebViewDestroyed = { webView = null }
                 )
             }
+        }
+    }
+
+    /** Whether the file at [uri] starts like a PDF ("%PDF" within its first bytes). */
+    private fun looksLikePdf(uri: Uri?): Boolean {
+        uri ?: return false
+        return try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                val head = ByteArray(1024)
+                val read = input.read(head)
+                read > 4 && String(head, 0, read, Charsets.ISO_8859_1).contains("%PDF")
+            } ?: false
+        } catch (_: Exception) {
+            false
         }
     }
 
