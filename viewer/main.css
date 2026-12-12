@@ -14,6 +14,9 @@ html {
     overflow: clip;
     background-color: var(--paper-color, #fff);
     background-image: var(--paper-grain, none);
+    /* The grain is sized in page units, so it grows and shrinks with the page while zooming
+       instead of sliding over the text. */
+    background-size: calc(var(--scale-factor, 1) * 256px);
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
 }
 
