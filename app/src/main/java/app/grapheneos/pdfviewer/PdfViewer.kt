@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.view.MotionEvent
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -12,7 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.annotation.VisibleForTesting
 import app.grapheneos.pdfviewer.ui.PdfViewerTheme
-import app.grapheneos.pdfviewer.ui.preferHighRefreshRate
+import app.grapheneos.pdfviewer.ui.AutoRefreshRate
 import app.grapheneos.pdfviewer.viewModel.PdfViewModel
 
 class PdfViewer : ComponentActivity() {
@@ -28,6 +29,7 @@ class PdfViewer : ComponentActivity() {
     }
 
     val viewModel: PdfViewModel by viewModels()
+    private val refreshRate = AutoRefreshRate(this)
 
     @VisibleForTesting
     internal var webView: WebView? = null
@@ -42,7 +44,6 @@ class PdfViewer : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
-        preferHighRefreshRate()
 
         var initialMimeError = false
         if (savedInstanceState == null &&
@@ -85,7 +86,13 @@ class PdfViewer : ComponentActivity() {
         }
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        refreshRate.onTouch(event)
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onDestroy() {
+        refreshRate.stop()
         super.onDestroy()
         viewModel.maybeCloseInputStream()
     }
