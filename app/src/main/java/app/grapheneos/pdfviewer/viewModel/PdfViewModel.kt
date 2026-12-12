@@ -60,6 +60,16 @@ class PdfViewModel(
     val page: StateFlow<Int> = savedStateHandle.getStateFlow(STATE_PAGE, 0)
     fun setPage(value: Int) { savedStateHandle[STATE_PAGE] = value }
 
+    /** The viewer scrolled to [value] (called from the WebView's JavaScript thread). */
+    fun onPageScrolled(value: Int) {
+        viewModelScope.launch(Dispatchers.Main) {
+            if (value in 1..numPages.value && value != page.value) {
+                setPage(value)
+                showPageIndicator()
+            }
+        }
+    }
+
     val documentOrientationDegrees: StateFlow<Int> =
         savedStateHandle.getStateFlow(STATE_DOCUMENT_ORIENTATION_DEGREES, 0)
     fun setDocumentOrientationDegrees(value: Int) {

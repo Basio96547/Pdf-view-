@@ -31,6 +31,12 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
         return if (pages > 0 && page > pages) 1 else page.coerceAtLeast(1)
     }
 
+    /** The page now on screen after the reader scrolled the page column. */
+    @JavascriptInterface
+    fun onPageScrolled(page: Int) {
+        viewModel.onPageScrolled(page)
+    }
+
     /** Highlights of [page] as JSON (see Annotations.kt). */
     @JavascriptInterface
     fun getMarks(page: Int): String = viewModel.notes.marksJson(page)

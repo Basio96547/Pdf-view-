@@ -322,8 +322,8 @@ class PdfViewerRobot(private val composeRule: ComposeTestRule) {
 
     fun assertCanvasRendered(scenario: ActivityScenario<PdfViewer>) {
         val result = PdfViewerTestUtils.evaluateJs(scenario,
-            "parseInt(document.getElementById('content').style.width) > 0 " +
-                    "&& parseInt(document.getElementById('content').style.height) > 0"
+            "parseInt(document.querySelector('.page[data-page=\"' + channel.getPage() + '\"]').style.width) > 0 " +
+                    "&& parseInt(document.querySelector('.page[data-page=\"' + channel.getPage() + '\"]').style.height) > 0"
         )
         assertTrue("Canvas should have non-zero CSS dimensions after rendering", result == "true")
     }
@@ -339,28 +339,28 @@ class PdfViewerRobot(private val composeRule: ComposeTestRule) {
 
     fun getCanvasWidth(scenario: ActivityScenario<PdfViewer>): Int {
         val result = PdfViewerTestUtils.evaluateJs(scenario,
-            "document.getElementById('content').width"
+            "document.querySelector('.page[data-page=\"' + channel.getPage() + '\"] > canvas').width"
         )
         return result.toInt()
     }
 
     fun getCanvasHeight(scenario: ActivityScenario<PdfViewer>): Int {
         val result = PdfViewerTestUtils.evaluateJs(scenario,
-            "document.getElementById('content').height"
+            "document.querySelector('.page[data-page=\"' + channel.getPage() + '\"] > canvas').height"
         )
         return result.toInt()
     }
 
     fun getCanvasCssWidth(scenario: ActivityScenario<PdfViewer>): Int {
         val result = PdfViewerTestUtils.evaluateJs(scenario,
-            "parseInt(document.getElementById('content').style.width) || 0"
+            "parseInt(document.querySelector('.page[data-page=\"' + channel.getPage() + '\"]').style.width) || 0"
         )
         return result.toInt()
     }
 
     fun getCanvasCssHeight(scenario: ActivityScenario<PdfViewer>): Int {
         val result = PdfViewerTestUtils.evaluateJs(scenario,
-            "parseInt(document.getElementById('content').style.height) || 0"
+            "parseInt(document.querySelector('.page[data-page=\"' + channel.getPage() + '\"]').style.height) || 0"
         )
         return result.toInt()
     }
@@ -634,9 +634,9 @@ class PdfViewerRobot(private val composeRule: ComposeTestRule) {
     fun assertTextLayerAligned(scenario: ActivityScenario<PdfViewer>) {
         val result = PdfViewerTestUtils.evaluateJs(scenario, """
             (function() {
-                var text = document.getElementById('text');
-                var container = document.getElementById('container');
-                var canvas = document.getElementById('content');
+                var text = document.querySelector('.page[data-page="' + channel.getPage() + '"]') && document.querySelector('.page[data-page="' + channel.getPage() + '"]').querySelector('.textLayer');
+                var container = document.getElementById('pages');
+                var canvas = document.querySelector('.page[data-page="' + channel.getPage() + '"] > canvas');
                 if (!text || !container || !canvas) return 'missing_elements';
                 if (text.hidden) return 'text_hidden';
                 var scaleFactor = container.style.getPropertyValue('--scale-factor');

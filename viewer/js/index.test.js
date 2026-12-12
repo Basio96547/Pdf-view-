@@ -21,61 +21,21 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe("text layer alignment on resize", () => {
-    it.each([
-        { width: 900, height: 1200, translation: "170px 240px" },
-        { width: 300, height: 1200, translation: "5px 240px" },
-        { width: 900, height: 400, translation: "170px 5px" },
-        { width: 300, height: 400, translation: "5px 5px" },
-    ])("keeps the text aligned with a $width x $height page", async ({ width, height, translation }) => {
-        const padding = {
-            paddingLeft: "20px",
-            paddingRight: "10px",
-            paddingTop: "40px",
-            paddingBottom: "30px",
-        };
-        const canvas = {
-            clientWidth: width + 30,
-            clientHeight: height + 70,
-            style: { width: `${width}px`, height: `${height}px`, ...padding },
-        };
-        const textLayer = { style: {} };
-        const ocrLayer = { style: {} };
-        vi.stubGlobal("document", {
-            body: { clientWidth: 600, clientHeight: 800 },
-            getElementById: (id) => ({ content: canvas, text: textLayer, ocr: ocrLayer, container: {} })[id],
-        });
-        vi.stubGlobal("getComputedStyle", () => canvas.style);
-
-        await import("./index.js");
-        globalThis.onresize();
-
-        expect(textLayer.style.translate).toBe(translation);
-        // Text recognized in pictures moves with the page too.
-        expect(ocrLayer.style.translate).toBe(translation);
-    });
-});
-
 describe("full screen margins", () => {
-    it("drops the top margin in place and keeps the text aligned", async () => {
-        const canvas = {
-            clientWidth: 330,
-            clientHeight: 470,
+    it("pads the page column by the insets and keeps the page in place", async () => {
+        const pages = {
             style: {
-                width: "300px", height: "400px",
-                paddingLeft: "20px", paddingRight: "10px", paddingTop: "40px", paddingBottom: "30px",
+                paddingLeft: "0px", paddingTop: "40px", paddingRight: "0px", paddingBottom: "30px",
+                setProperty() {},
             },
         };
-        const textLayer = { style: {} };
-        const ocrLayer = { style: {} };
         const scrollBy = vi.fn();
         vi.stubGlobal("document", {
-            body: { clientWidth: 600, clientHeight: 800 },
-            getElementById: (id) => ({ content: canvas, text: textLayer, ocr: ocrLayer, container: {} })[id],
+            getElementById: (id) => ({ pages, ocr: { hidden: true } })[id],
         });
-        vi.stubGlobal("getComputedStyle", () => canvas.style);
         vi.stubGlobal("devicePixelRatio", 2);
         vi.stubGlobal("scrollBy", scrollBy);
+        vi.stubGlobal("scrollY", 0);
         vi.stubGlobal("channel", {
             getInsetLeft: () => 40,
             getInsetTop: () => 0,
@@ -86,10 +46,22 @@ describe("full screen margins", () => {
         await import("./index.js");
         globalThis.updateInsets();
 
-        expect(canvas.style.paddingTop).toBe("0px");
-        expect(canvas.style.paddingBottom).toBe("0px");
-        expect(scrollBy).toHaveBeenCalledWith(0, -40);
-        expect(textLayer.style.translate).toBe("5px 0px");
-        expect(ocrLayer.style.translate).toBe("5px 0px");
+        expect(pages.style.paddingLeft).toBe("20px");
+        expect(pages.style.paddingTop).toBe("0px");
+        expect(pages.style.paddingRight).toBe("10px");
+        expect(pages.style.paddingBottom).toBe("0px");
+        expect(scrollBy).toHaveBeenCalledWith(20, -40);
+    });
+
+    it("ignores page requests before a document is open", async () => {
+        vi.stubGlobal("document", {
+            getElementById: (id) => ({ pages: { style: {} }, ocr: { hidden: true } })[id],
+        });
+        vi.stubGlobal("channel", { getPage: vi.fn() });
+
+        await import("./index.js");
+        globalThis.onRenderPage(0);
+
+        expect(globalThis.channel.getPage).not.toHaveBeenCalled();
     });
 });

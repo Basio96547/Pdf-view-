@@ -7,42 +7,52 @@ import {
 } from "pdfjs-dist";
 import { getSimplifiedOutline } from "./outline.js";
 import { applyReadingMode } from "./paper.js";
-import { fitSize, joinTextItems } from "./ai.js";
+import { joinTextItems } from "./ai.js";
 import { dropCoveredLines, fillOcrLayer, parseOcrLines } from "./ocr.js";
 import { contentBounds, cropViewBox } from "./trim.js";
 import { createAnnotationLayers } from "./annotations.js";
 import { guardSelection } from "./selection.js";
+import { anchoredScroll, isFar, mostVisible, renderOrder, visibleRange } from "./pages.js";
 
 GlobalWorkerOptions.workerSrc = "/viewer/js/worker.js";
 
+// The document is one column of pages scrolled up and down. Every page has a slot of its final
+// size from the start, so the scroll bar and the page positions are right; only the pages on
+// screen (and one beyond each edge) are drawn, each with its own text layer, highlights and ink.
+
 let pdfDoc = null;
 let outlineAbort = new AbortController();
-let pageRendering = false;
-let renderPending = false;
-let renderPendingZoom = 0;
-// The kind of render in progress (0 page change, 1 zoom end, 2 pinch preview).
-let renderingZoom = 0;
 // Set while pdf.js waits for a password; calling it retries the same loading task.
 let passwordCallback = null;
-const canvas = document.getElementById("content");
-const container = document.getElementById("container");
-let orientationDegrees = 0;
-let zoomRatio = 1;
-let textLayerDiv = document.getElementById("text");
+const pagesDiv = document.getElementById("pages");
 const ocrLayer = document.getElementById("ocr");
+
+/**
+ * One per page, index = page number - 1.
+ * unit: page size in CSS pixels at zoom 1 (rotated and trimmed), or null until known.
+ * @type {Array<{number: number, element: HTMLElement, unit: {width: number, height: number} | null,
+ *   canvas: HTMLCanvasElement | null, canvasKey: string, text: HTMLElement | null, textKey: string}>}
+ */
+let slots = [];
+let zoomRatio = 1;
+let orientationDegrees = 0;
+let currentPage = 1;
+// The page last told to the app; a page asked for by the app that differs from it is a jump.
+let reportedPage = 0;
+// Scroll position we set ourselves; while it holds, the current page is the one we jumped to.
+let pinnedScrollY = null;
+let pinching = false;
+let userZoomed = false;
+// Bumped for each document and each change that makes drawn pages stale.
+let generation = 0;
+let renderToken = null;
+let measureGeneration = 0;
+let updateQueued = false;
+
 // OCR lines per "page:orientation", and the page each pending OCR request was made for.
 const ocrResults = new Map();
 const ocrRequests = new Map();
-let shownPage = 0;
 let measureContext = null;
-let task = null;
-
-let newPageNumber = 0;
-let newZoomRatio = 1;
-let useRender;
-
-const cache = [];
-const maxCached = 6;
 
 // Trimming of white page margins: page number -> trimmed view box, or null for the full page.
 let trimMargins = false;
@@ -51,85 +61,30 @@ const cropBoxes = new Map();
 const TRIM_SAMPLE_SIDE = 400;
 
 let isTextLayerVisible = false;
-let userZoomed = false;
 
-// Highlights, S Pen handwriting and the sentence being read aloud, over the page shown.
 const annotations = createAnnotationLayers({
-    canvas,
-    place: setLayerTransform,
-    textLayer: () => textLayerDiv,
+    currentPage: () => currentPage,
+    textLayer: (number) => slots[number - 1]?.text ?? null,
 });
 
-function maybeRenderNextPage() {
-    if (renderPending) {
-        pageRendering = false;
-        renderPending = false;
-        renderPage(channel.getPage(), renderPendingZoom, false);
-        return true;
-    }
-    return false;
+function canvasKey() {
+    return zoomRatio + "|" + orientationDegrees + "|" + trimMargins;
 }
 
-function handleRenderingError(error) {
-    console.log("rendering error: " + error);
-
-    pageRendering = false;
-    maybeRenderNextPage();
+// Text layers follow the zoom through the --scale-factor variable; only turning or trimming the
+// page makes them stale.
+function textKey() {
+    return orientationDegrees + "|" + trimMargins;
 }
 
-function doPrerender(pageNumber, prerenderTrigger) {
-    if (useRender) {
-        if (pageNumber + 1 <= pdfDoc.numPages) {
-            renderPage(pageNumber + 1, false, true, pageNumber);
-        } else if (pageNumber - 1 > 0) {
-            renderPage(pageNumber - 1, false, true, pageNumber);
-        }
-    } else if (pageNumber === prerenderTrigger + 1) {
-        if (prerenderTrigger - 1 > 0) {
-            renderPage(prerenderTrigger - 1, false, true, prerenderTrigger);
-        }
-    }
-}
-
-function display(newCanvas, zoom, pageNumber) {
-    // The overlays (text, highlights, ink, OCR) still belong to the previous image; hide them until
-    // the new page's layers are ready, so nothing is selected or drawn on the wrong page.
-    if (pageNumber !== shownPage) {
-        textLayerDiv.hidden = true;
-        annotations.hide();
-    }
-    shownPage = pageNumber;
-    canvas.height = newCanvas.height;
-    canvas.width = newCanvas.width;
-    canvas.style.height = newCanvas.style.height;
-    canvas.style.width = newCanvas.style.width;
-    canvas.getContext("2d", { alpha: false }).drawImage(newCanvas, 0, 0);
-    ocrLayer.hidden = true;
-    if (!zoom) {
-        scrollTo(0, 0);
-    }
-}
-
-function setLayerTransform(pageWidth, pageHeight, layerDiv) {
-    const cs = globalThis.getComputedStyle(canvas);
-    const insetLeft = parseFloat(cs.paddingLeft) || 0;
-    const insetTop = parseFloat(cs.paddingTop) || 0;
-    const insetRight = parseFloat(cs.paddingRight) || 0;
-    const insetBottom = parseFloat(cs.paddingBottom) || 0;
-
-    const isOverflownY = canvas.clientHeight > document.body.clientHeight;
-    const isOverflownX = canvas.clientWidth > document.body.clientWidth;
-    // Translate the text layer to stay aligned with the rendered page including canvas insets and
-    // grid centering effects.
-    const translate = {
-        X: isOverflownX
-            ? insetLeft - (document.body.clientWidth - pageWidth) / 2
-            : (insetLeft - insetRight) / 2,
-        Y: isOverflownY
-            ? insetTop - (document.body.clientHeight - pageHeight) / 2
-            : (insetTop - insetBottom) / 2
+function insets() {
+    const ratio = globalThis.devicePixelRatio || 1;
+    return {
+        left: channel.getInsetLeft() / ratio,
+        top: channel.getInsetTop() / ratio,
+        right: channel.getInsetRight() / ratio,
+        bottom: channel.getInsetBottom() / ratio,
     };
-    layerDiv.style.translate = `${translate.X}px ${translate.Y}px`;
 }
 
 /** Viewport of the page, trimmed to its printed area when margin trimming is on. */
@@ -140,6 +95,15 @@ function pageViewport(page, scale, rotation) {
     }
     const PageViewport = page.getViewport({ scale: 1, rotation: 0 }).constructor;
     return new PageViewport({ viewBox: box, userUnit: page.userUnit || 1, scale, rotation });
+}
+
+function totalRotation(page) {
+    return (orientationDegrees + page.rotate) % 360;
+}
+
+function unitOf(page) {
+    const viewport = pageViewport(page, 1, totalRotation(page));
+    return { width: viewport.width, height: viewport.height };
 }
 
 /** Works out the printed area of the page once, from a small rendering, when trimming is on. */
@@ -171,235 +135,407 @@ function ensureCropBox(page) {
     });
 }
 
-function getDefaultZoomRatio(page, degrees) {
-    const totalRotation = (degrees + page.rotate) % 360;
-    const viewport = pageViewport(page, 1, totalRotation);
-    const widthZoomRatio = document.body.clientWidth / viewport.width;
-    const heightZoomRatio = document.body.clientHeight / viewport.height;
-    return Math.max(Math.min(widthZoomRatio, heightZoomRatio, channel.getMaxZoomRatio()), channel.getMinZoomRatio());
+/** Zoom that fits the page to the screen width, within the allowed range. */
+function getDefaultZoomRatio(page) {
+    const unit = unitOf(page);
+    const inset = insets();
+    const width = Math.max(1, document.documentElement.clientWidth - inset.left - inset.right);
+    return Math.max(Math.min(width / unit.width, channel.getMaxZoomRatio()), channel.getMinZoomRatio());
 }
 
-function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
-    pageRendering = true;
-    renderingZoom = prerender ? 0 : zoom;
-    useRender = !prerender;
+// --- Layout ---
 
-    newPageNumber = pageNumber;
-    newZoomRatio = channel.getZoomRatio();
-    orientationDegrees = channel.getDocumentOrientationDegrees();
-    console.log("page: " + pageNumber + ", zoom: " + newZoomRatio +
-                ", orientationDegrees: " + orientationDegrees + ", prerender: " + prerender);
-    for (let i = 0; !zoom && i < cache.length; i++) {
-        const cached = cache[i];
-        if (cached.pageNumber === pageNumber && cached.zoomRatio === newZoomRatio &&
-                cached.orientationDegrees === orientationDegrees && cached.trimMargins === trimMargins) {
-            if (useRender) {
-                cache.splice(i, 1);
-                cache.push(cached);
+function pageTop(number) {
+    return slots[number - 1].element.offsetTop;
+}
 
-                display(cached.canvas, zoom, pageNumber);
-                zoomRatio = newZoomRatio;
+function pageBottom(number) {
+    const element = slots[number - 1].element;
+    return element.offsetTop + element.offsetHeight;
+}
 
-                textLayerDiv.replaceWith(cached.textLayerDiv);
-                textLayerDiv = cached.textLayerDiv;
-                setLayerTransform(cached.pageWidth, cached.pageHeight, textLayerDiv);
-                container.style.setProperty("--scale-factor", newZoomRatio.toString());
-                textLayerDiv.hidden = false;
-                updateOcrLayer(pageNumber);
-                annotations.show(pageNumber, cached.viewport);
+function estimatedUnit() {
+    const known = slots[currentPage - 1]?.unit ?? slots.find((slot) => slot.unit !== null)?.unit;
+    return known ?? { width: 612, height: 792 };
+}
+
+function sizeSlot(slot, estimate) {
+    const unit = slot.unit ?? estimate;
+    slot.element.style.width = (unit.width * zoomRatio) + "px";
+    slot.element.style.height = (unit.height * zoomRatio) + "px";
+}
+
+function layoutAll() {
+    pagesDiv.style.setProperty("--scale-factor", String(zoomRatio));
+    const estimate = estimatedUnit();
+    for (const slot of slots) {
+        sizeSlot(slot, estimate);
+    }
+}
+
+/**
+ * Sets the real size of a page. A page above the screen that grows or shrinks would push the
+ * pages being read; the scroll position moves with it so they stay put.
+ */
+function setUnit(slot, unit) {
+    const old = slot.unit;
+    if (old !== null && Math.abs(old.width - unit.width) < 0.01 && Math.abs(old.height - unit.height) < 0.01) {
+        return;
+    }
+    const wasEstimate = old === null;
+    const oldHeight = slot.element.offsetHeight;
+    const above = slot.element.offsetTop + oldHeight <= globalThis.scrollY;
+    slot.unit = unit;
+    sizeSlot(slot, unit);
+    if (above) {
+        const delta = slot.element.offsetHeight - oldHeight;
+        if (delta !== 0) {
+            const pinned = pinnedScrollY === globalThis.scrollY;
+            globalThis.scrollBy(0, delta);
+            if (pinned) {
+                pinnedScrollY = globalThis.scrollY;
             }
-
-            pageRendering = false;
-            doPrerender(pageNumber, prerenderTrigger);
-            return;
         }
     }
-
-    // A render started before trimming was toggled must not be cached as the new state.
-    const trimAtStart = trimMargins;
-    pdfDoc.getPage(pageNumber).then(ensureCropBox).then(function(page) {
-        if (maybeRenderNextPage()) {
-            return;
-        }
-
-        const defaultZoomRatio = getDefaultZoomRatio(page, orientationDegrees);
-
-        if (newZoomRatio === 0) {
-            zoomRatio = defaultZoomRatio;
-            newZoomRatio = defaultZoomRatio;
-            channel.setZoomRatio(defaultZoomRatio);
-        }
-
-        const totalRotation = (orientationDegrees + page.rotate) % 360;
-        const viewport = pageViewport(page, newZoomRatio, totalRotation);
-
-        const scaleFactor = newZoomRatio / zoomRatio;
-        const ratio = globalThis.devicePixelRatio;
-
-        if (useRender) {
-            if (newZoomRatio !== zoomRatio) {
-                canvas.style.height = viewport.height + "px";
-                canvas.style.width = viewport.width + "px";
+    // Pages not measured yet take the size of the first one known.
+    if (wasEstimate && slots.every((other) => other === slot || other.unit === null)) {
+        for (const other of slots) {
+            if (other !== slot) {
+                sizeSlot(other, unit);
             }
-            zoomRatio = newZoomRatio;
         }
+    }
+}
 
-        if (zoom === 1 || zoom === 2) {
-            // Focus point in CSS px, in viewport coordinates.
-            const focusX = zoom === 2
-                ? channel.getZoomFocusX() / ratio
-                : globalThis.innerWidth / 2;
-            const focusY = zoom === 2
-                ? channel.getZoomFocusY() / ratio
-                : globalThis.innerHeight / 2;
-
-            // focus relative to page origin, rather than screen origin
-            const globalFocusX = focusX + globalThis.scrollX;
-            const globalFocusY = focusY + globalThis.scrollY;
-
-            const translationFactor = scaleFactor - 1;
-            scrollBy(globalFocusX * translationFactor, globalFocusY * translationFactor);
-
-            if (zoom === 2) {
-                textLayerDiv.hidden = true;
-                ocrLayer.hidden = true;
-                annotations.hide();
-                pageRendering = false;
+/** Learns the size of every page in the background, so the column has its real length. */
+async function measurePages() {
+    const token = ++measureGeneration;
+    for (const slot of slots) {
+        if (slot.unit !== null) {
+            continue;
+        }
+        try {
+            const page = await pdfDoc.getPage(slot.number);
+            if (token !== measureGeneration) {
                 return;
             }
-        }
-
-        const resolutionY = viewport.height * ratio;
-        const resolutionX = viewport.width * ratio;
-        const renderPixels = resolutionY * resolutionX;
-
-        let newViewport = viewport;
-        const maxRenderPixels = channel.getMaxRenderPixels();
-        if (renderPixels > maxRenderPixels) {
-            console.log(`resolution ${renderPixels} exceeds maximum allowed ${maxRenderPixels}`);
-            const adjustedScale = Math.sqrt(maxRenderPixels / renderPixels);
-            newViewport = pageViewport(page, newZoomRatio * adjustedScale, totalRotation);
-        }
-
-        const newCanvas = document.createElement("canvas");
-        newCanvas.height = newViewport.height * ratio;
-        newCanvas.width = newViewport.width * ratio;
-        // use original viewport height for CSS zoom
-        newCanvas.style.height = viewport.height + "px";
-        newCanvas.style.width = viewport.width + "px";
-        const newContext = newCanvas.getContext("2d", { alpha: false });
-        newContext.scale(ratio, ratio);
-
-        // Add padding to the canvas to allow the page to be scrolled bellow/above any
-        // system/app ui that might be visible.
-        canvas.style.paddingLeft = (channel.getInsetLeft() / ratio) + "px";
-        canvas.style.paddingTop = (channel.getInsetTop() / ratio) + "px";
-        canvas.style.paddingRight = (channel.getInsetRight() / ratio) + "px";
-        canvas.style.paddingBottom = (channel.getInsetBottom() / ratio) + "px";
-
-        task = page.render({
-            canvasContext: newContext,
-            viewport: newViewport
-        });
-
-        task.promise.then(function() {
-            task = null;
-
-            let rendered = false;
-            function render() {
-                if (!useRender || rendered) {
-                    return;
-                }
-                display(newCanvas, zoom, pageNumber);
-                rendered = true;
+            if (slot.unit === null) {
+                setUnit(slot, unitOf(page));
             }
-            render();
-
-            const newTextLayerDiv = textLayerDiv.cloneNode();
-            const textLayer = new TextLayer({
-                textContentSource: page.streamTextContent(),
-                container: newTextLayerDiv,
-                viewport: viewport
-            });
-            task = {
-                promise: textLayer.render(),
-                cancel: () => textLayer.cancel()
-            };
-            task.promise.then(function() {
-                task = null;
-
-                render();
-
-                setLayerTransform(viewport.width, viewport.height, newTextLayerDiv);
-                if (useRender) {
-                    textLayerDiv.replaceWith(newTextLayerDiv);
-                    textLayerDiv = newTextLayerDiv;
-                    container.style.setProperty("--scale-factor", newZoomRatio.toString());
-                    textLayerDiv.hidden = false;
-                    updateOcrLayer(pageNumber);
-                    annotations.show(pageNumber, viewport);
-                }
-
-                const renderedTrim = trimAtStart;
-                for (let i = cache.length - 1; i >= 0; i--) {
-                    const old = cache[i];
-                    if (old.pageNumber === pageNumber && old.zoomRatio === newZoomRatio &&
-                            old.orientationDegrees === orientationDegrees && old.trimMargins === renderedTrim) {
-                        cache.splice(i, 1);
-                    }
-                }
-                if (cache.length === maxCached) {
-                    cache.shift();
-                }
-                cache.push({
-                    trimMargins: renderedTrim,
-                    pageNumber: pageNumber,
-                    zoomRatio: newZoomRatio,
-                    orientationDegrees: orientationDegrees,
-                    canvas: newCanvas,
-                    textLayerDiv: newTextLayerDiv,
-                    pageWidth: viewport.width,
-                    pageHeight: viewport.height,
-                    viewport: viewport
-                });
-
-                pageRendering = false;
-                doPrerender(pageNumber, prerenderTrigger);
-            }).catch(handleRenderingError);
-        }).catch(handleRenderingError);
-    }).catch(handleRenderingError);
+        } catch (error) {
+            console.log("measure error: " + error);
+        }
+    }
+    queueUpdate();
 }
 
-globalThis.onRenderPage = function (zoom) {
-    if (zoom === 1 || zoom === 2) {
-        userZoomed = true;
+function buildSlots(count) {
+    slots = [];
+    const elements = [];
+    for (let number = 1; number <= count; number++) {
+        const element = document.createElement("div");
+        element.className = "page";
+        element.dataset.page = String(number);
+        elements.push(element);
+        slots.push({ number, element, unit: null, canvas: null, canvasKey: "", text: null, textKey: "" });
     }
+    pagesDiv.replaceChildren(...elements);
+}
 
-    if (pageRendering) {
-        // The render in progress already shows this: keep it, unless it is only a pinch preview
-        // and a full render is now asked for.
-        if (newPageNumber === channel.getPage() && newZoomRatio === channel.getZoomRatio() &&
-                orientationDegrees === channel.getDocumentOrientationDegrees() &&
-                !(renderingZoom === 2 && zoom !== 2)) {
-            useRender = true;
-            renderPending = false;
+function applyInsets() {
+    const inset = insets();
+    pagesDiv.style.paddingLeft = inset.left + "px";
+    pagesDiv.style.paddingTop = inset.top + "px";
+    pagesDiv.style.paddingRight = inset.right + "px";
+    pagesDiv.style.paddingBottom = inset.bottom + "px";
+    return inset;
+}
+
+/** Scrolls so the top of page [number] is just below the top bar. */
+function scrollToPage(number) {
+    const slot = slots[number - 1];
+    if (slot === undefined) {
+        return;
+    }
+    const inset = insets();
+    globalThis.scrollTo(globalThis.scrollX, Math.max(0, slot.element.offsetTop - inset.top));
+    pinnedScrollY = globalThis.scrollY;
+    setCurrent(number);
+    queueUpdate();
+}
+
+/** The point of a page under the screen point (x, y), as fractions of that page. */
+function anchorAt(x, y) {
+    if (slots.length === 0) {
+        return null;
+    }
+    const docY = globalThis.scrollY + y;
+    const range = visibleRange(slots.length, pageTop, pageBottom, docY, docY + 1);
+    // In the gap between two pages, hold on to the page below.
+    const number = range?.first ?? Math.min(slots.length, currentPage);
+    const element = slots[number - 1].element;
+    const box = element.getBoundingClientRect();
+    return {
+        number,
+        rx: (x - box.left) / (box.width || 1),
+        ry: (y - box.top) / (box.height || 1),
+    };
+}
+
+/** Changes the zoom, keeping the page point under (focusX, focusY) where it is on screen. */
+function applyZoom(newZoom, focusX, focusY) {
+    const anchor = anchorAt(focusX, focusY);
+    zoomRatio = newZoom;
+    layoutAll();
+    if (anchor !== null) {
+        const box = slots[anchor.number - 1].element.getBoundingClientRect();
+        const target = anchoredScroll(anchor, {
+            left: box.left + globalThis.scrollX,
+            top: box.top + globalThis.scrollY,
+            width: box.width,
+            height: box.height,
+        }, focusX, focusY);
+        globalThis.scrollTo(Math.max(0, target.x), Math.max(0, target.y));
+    }
+    pinnedScrollY = null;
+}
+
+// --- Drawing ---
+
+function setCurrent(number) {
+    if (number !== currentPage || ocrLayer.parentElement !== slots[number - 1]?.element) {
+        currentPage = number;
+        updateOcrLayer();
+    }
+    if (number !== reportedPage) {
+        reportedPage = number;
+        channel.onPageScrolled?.(number);
+    }
+}
+
+function queueUpdate() {
+    if (!updateQueued) {
+        updateQueued = true;
+        globalThis.requestAnimationFrame(function () {
+            updateQueued = false;
+            update();
+        });
+    }
+}
+
+function dropDrawing(slot) {
+    if (slot.canvas !== null) {
+        slot.canvas.width = 0;
+        slot.canvas.height = 0;
+        slot.canvas.remove();
+        slot.canvas = null;
+        slot.canvasKey = "";
+    }
+    if (slot.text !== null) {
+        slot.text.remove();
+        slot.text = null;
+        slot.textKey = "";
+    }
+    annotations.detach(slot.number);
+}
+
+/** Works out the page on screen, draws what is missing and drops what is far away. */
+function update() {
+    if (pdfDoc === null || slots.length === 0) {
+        return;
+    }
+    const viewTop = globalThis.scrollY;
+    const viewBottom = viewTop + globalThis.innerHeight;
+    const range = visibleRange(slots.length, pageTop, pageBottom, viewTop, viewBottom) ??
+        { first: currentPage, last: currentPage };
+    if (pinnedScrollY !== globalThis.scrollY) {
+        pinnedScrollY = null;
+        const atEnd = viewBottom >= document.documentElement.scrollHeight - 2 && viewTop > 0;
+        setCurrent(mostVisible(range, pageTop, pageBottom, viewTop, viewBottom, atEnd));
+    }
+    if (pinching) {
+        return;
+    }
+    for (const slot of slots) {
+        if ((slot.canvas !== null || slot.text !== null) && isFar(slot.number, range)) {
+            dropDrawing(slot);
+        }
+    }
+    if (renderToken !== null) {
+        return;
+    }
+    const wantedCanvas = canvasKey();
+    const wantedText = textKey();
+    for (const number of renderOrder(range, currentPage, slots.length)) {
+        const slot = slots[number - 1];
+        if (slot.canvasKey !== wantedCanvas || slot.textKey !== wantedText) {
+            renderSlot(slot);
             return;
         }
-
-        // Merge with a waiting request: a page change (0) beats a zoom end (1), which beats a
-        // pinch preview (2), so a pinch never cancels drawing the new page.
-        renderPendingZoom = renderPending ? Math.min(renderPendingZoom, zoom) : zoom;
-        renderPending = true;
-        if (task !== null) {
-            task.cancel();
-            task = null;
-        }
-    } else {
-        renderPage(channel.getPage(), zoom, false);
     }
+}
+
+function handleRenderingError(error) {
+    console.log("rendering error: " + error);
+}
+
+/** Draws one page: its picture, its text layer, its highlights and ink. One page at a time. */
+async function renderSlot(slot) {
+    const token = {};
+    renderToken = token;
+    const startGeneration = generation;
+    const wantedCanvas = canvasKey();
+    const wantedText = textKey();
+    const stale = () => token !== renderToken || startGeneration !== generation;
+    try {
+        const page = await ensureCropBox(await pdfDoc.getPage(slot.number));
+        if (stale()) {
+            return;
+        }
+        setUnit(slot, unitOf(page));
+        const rotation = totalRotation(page);
+        const viewport = pageViewport(page, zoomRatio, rotation);
+
+        if (slot.canvasKey !== wantedCanvas) {
+            const ratio = globalThis.devicePixelRatio || 1;
+            let drawViewport = viewport;
+            const pixels = viewport.width * viewport.height * ratio * ratio;
+            const maxPixels = channel.getMaxRenderPixels();
+            if (pixels > maxPixels) {
+                drawViewport = pageViewport(page, zoomRatio * Math.sqrt(maxPixels / pixels), rotation);
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.floor(drawViewport.width * ratio));
+            canvas.height = Math.max(1, Math.floor(drawViewport.height * ratio));
+            const context = canvas.getContext("2d", { alpha: false });
+            context.scale(ratio, ratio);
+            await page.render({ canvasContext: context, viewport: drawViewport }).promise;
+            if (stale() || wantedCanvas !== canvasKey()) {
+                canvas.width = 0;
+                canvas.height = 0;
+                return;
+            }
+            if (slot.canvas !== null) {
+                slot.canvas.width = 0;
+                slot.canvas.height = 0;
+                slot.canvas.replaceWith(canvas);
+            } else {
+                slot.element.prepend(canvas);
+            }
+            slot.canvas = canvas;
+            slot.canvasKey = wantedCanvas;
+        }
+
+        if (slot.textKey !== wantedText) {
+            const div = document.createElement("div");
+            div.className = "textLayer";
+            const textLayer = new TextLayer({
+                textContentSource: page.streamTextContent(),
+                container: div,
+                viewport: pageViewport(page, zoomRatio, rotation),
+            });
+            await textLayer.render();
+            if (stale() || wantedText !== textKey()) {
+                return;
+            }
+            if (slot.text !== null) {
+                slot.text.replaceWith(div);
+            } else {
+                slot.element.append(div);
+            }
+            slot.text = div;
+            slot.textKey = wantedText;
+        }
+
+        annotations.attach(slot.number, slot.element, pageViewport(page, 1, rotation));
+        if (slot.number === currentPage) {
+            updateOcrLayer();
+        }
+    } catch (error) {
+        handleRenderingError(error);
+    } finally {
+        if (token === renderToken) {
+            renderToken = null;
+            queueUpdate();
+        }
+    }
+}
+
+/** Throws away every drawn page (zoom, turn or trim changed in a way the pictures can't follow). */
+function invalidateAll() {
+    generation++;
+    renderToken = null;
+}
+
+// --- App interface ---
+
+globalThis.onRenderPage = function (zoom) {
+    if (pdfDoc === null || slots.length === 0) {
+        return;
+    }
+    const ratio = globalThis.devicePixelRatio || 1;
+    if (zoom === 2) {
+        // Two-finger zoom in progress: stretch the pages we have, keeping the point between the
+        // fingers in place; draw sharp pages when the fingers lift.
+        userZoomed = true;
+        pinching = true;
+        ocrLayer.hidden = true;
+        const newZoom = channel.getZoomRatio();
+        if (newZoom > 0 && newZoom !== zoomRatio) {
+            applyZoom(newZoom, channel.getZoomFocusX() / ratio, channel.getZoomFocusY() / ratio);
+        }
+        return;
+    }
+    if (zoom === 1) {
+        userZoomed = true;
+        const wasPinching = pinching;
+        pinching = false;
+        const newZoom = channel.getZoomRatio();
+        if (newZoom > 0 && newZoom !== zoomRatio) {
+            const focusX = wasPinching ? channel.getZoomFocusX() / ratio : globalThis.innerWidth / 2;
+            const focusY = wasPinching ? channel.getZoomFocusY() / ratio : globalThis.innerHeight / 2;
+            applyZoom(newZoom, focusX, focusY);
+        }
+        updateOcrLayer();
+        queueUpdate();
+        return;
+    }
+
+    // A jump to another page, a turned document or a new zoom from the app.
+    pinching = false;
+    const target = channel.getPage();
+    let changed = false;
+    const degrees = channel.getDocumentOrientationDegrees();
+    if (degrees !== orientationDegrees) {
+        const swap = ((degrees - orientationDegrees + 360) / 90) % 2 === 1;
+        orientationDegrees = degrees;
+        if (swap) {
+            for (const slot of slots) {
+                if (slot.unit !== null) {
+                    slot.unit = { width: slot.unit.height, height: slot.unit.width };
+                }
+            }
+        }
+        invalidateAll();
+        changed = true;
+    }
+    const newZoom = channel.getZoomRatio();
+    if (newZoom > 0 && newZoom !== zoomRatio) {
+        zoomRatio = newZoom;
+        changed = true;
+    }
+    if (changed) {
+        layoutAll();
+    }
+    if (target !== reportedPage || changed) {
+        scrollToPage(target !== reportedPage ? target : currentPage);
+    }
+    queueUpdate();
 };
 
 guardSelection(document);
+
+globalThis.addEventListener?.("scroll", queueUpdate, { passive: true });
 
 globalThis.isTextSelected = function () {
     return globalThis.getSelection().toString() !== "";
@@ -451,7 +587,7 @@ globalThis.getSelectedText = function () {
 };
 
 globalThis.requestPageText = function (requestId) {
-    pdfDoc.getPage(channel.getPage()).then(function (page) {
+    pdfDoc.getPage(currentPage).then(function (page) {
         return page.getTextContent();
     }).then(function (content) {
         channel.onPageText(requestId, joinTextItems(content.items));
@@ -463,13 +599,12 @@ globalThis.requestPageText = function (requestId) {
 
 globalThis.requestDocumentText = async function (requestId, maxChars) {
     try {
-        const current = channel.getPage();
         const parts = [];
         let length = 0;
         for (let number = 1; number <= pdfDoc.numPages && length < maxChars; number++) {
             const page = await pdfDoc.getPage(number);
             const text = joinTextItems((await page.getTextContent()).items);
-            if (number !== current) {
+            if (slots[number - 1]?.canvas == null) {
                 page.cleanup();
             }
             if (text) {
@@ -492,76 +627,79 @@ function measureText(text, fontSize) {
     return measureContext.measureText(text).width;
 }
 
-/** Shows the recognized text of the page on screen, if there is any, laid over the page. */
-function updateOcrLayer(pageNumber) {
-    shownPage = pageNumber;
-    const lines = ocrResults.get(pageNumber + ":" + orientationDegrees);
-    if (lines === undefined || lines.length === 0) {
+/** Shows the recognized text of the current page, if there is any, laid over the page. */
+function updateOcrLayer() {
+    const slot = slots[currentPage - 1];
+    const lines = ocrResults.get(currentPage + ":" + orientationDegrees);
+    if (slot === undefined || lines === undefined || lines.length === 0) {
         ocrLayer.replaceChildren();
         ocrLayer.hidden = true;
         return;
     }
-    const width = parseFloat(canvas.style.width) || canvas.clientWidth;
-    const height = parseFloat(canvas.style.height) || canvas.clientHeight;
-    ocrLayer.style.width = width + "px";
-    ocrLayer.style.height = height + "px";
-    setLayerTransform(width, height, ocrLayer);
+    if (ocrLayer.parentElement !== slot.element) {
+        slot.element.append(ocrLayer);
+    }
+    const width = slot.element.clientWidth;
+    const height = slot.element.clientHeight;
     fillOcrLayer(ocrLayer, lines, width, height, measureText);
     ocrLayer.hidden = false;
 }
 
-/** Boxes of the PDF's own text on screen, as fractions of the page picture. */
-function existingTextRects() {
-    const box = canvas.getBoundingClientRect();
-    const cs = globalThis.getComputedStyle(canvas);
-    const left = box.left + (parseFloat(cs.paddingLeft) || 0);
-    const top = box.top + (parseFloat(cs.paddingTop) || 0);
-    const width = parseFloat(canvas.style.width) || canvas.clientWidth;
-    const height = parseFloat(canvas.style.height) || canvas.clientHeight;
-    if (width <= 0 || height <= 0) {
+/** Boxes of the PDF's own text of a page on screen, as fractions of the page. */
+function existingTextRects(number) {
+    const slot = slots[number - 1];
+    if (slot === undefined || slot.text === null) {
+        return [];
+    }
+    const box = slot.element.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) {
         return [];
     }
     const rects = [];
-    for (const span of textLayerDiv.querySelectorAll("span")) {
+    for (const span of slot.text.querySelectorAll("span")) {
         if (span.textContent.trim() === "") {
             continue;
         }
         const r = span.getBoundingClientRect();
         rects.push({
-            left: (r.left - left) / width,
-            top: (r.top - top) / height,
-            right: (r.right - left) / width,
-            bottom: (r.bottom - top) / height,
+            left: (r.left - box.left) / box.width,
+            top: (r.top - box.top) / box.height,
+            right: (r.right - box.left) / box.width,
+            bottom: (r.bottom - box.top) / box.height,
         });
     }
     return rects;
 }
 
-function pageImageBase64(maxSide) {
-    const size = fitSize(canvas.width, canvas.height, maxSide);
-    const copy = document.createElement("canvas");
-    copy.width = size.width;
-    copy.height = size.height;
-    const context = copy.getContext("2d", { alpha: false });
+/** A JPEG of the page (as shown: turned and trimmed) whose longest side is [maxSide] pixels. */
+async function pageImageBase64(number, maxSide) {
+    const page = await ensureCropBox(await pdfDoc.getPage(number));
+    const rotation = totalRotation(page);
+    const unit = pageViewport(page, 1, rotation);
+    const viewport = pageViewport(page, maxSide / Math.max(unit.width, unit.height), rotation);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const context = canvas.getContext("2d", { alpha: false });
     context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, size.width, size.height);
-    context.drawImage(canvas, 0, 0, size.width, size.height);
-    const dataUrl = copy.toDataURL("image/jpeg", 0.9);
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: context, viewport }).promise;
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    canvas.width = 0;
+    canvas.height = 0;
     return dataUrl.substring(dataUrl.indexOf(",") + 1);
 }
 
 /** Sends a picture of the page for OCR; the result comes back through applyOcrResult. */
 globalThis.requestOcrImage = function (requestId, maxSide) {
-    try {
-        ocrRequests.set(requestId, {
-            page: shownPage || channel.getPage(),
-            orientation: orientationDegrees,
-        });
-        channel.onPageImage(requestId, pageImageBase64(maxSide));
-    } catch (error) {
+    const number = currentPage;
+    ocrRequests.set(requestId, { page: number, orientation: orientationDegrees });
+    pageImageBase64(number, maxSide).then(function (image) {
+        channel.onPageImage(requestId, image);
+    }).catch(function (error) {
         console.log("requestOcrImage error: " + error);
         channel.onPageImage(requestId, "");
-    }
+    });
 };
 
 /** Lays the recognized lines over the page. Returns how many lines were added. */
@@ -571,22 +709,22 @@ globalThis.applyOcrResult = function (requestId, value) {
     if (request === undefined) {
         return 0;
     }
-    const onScreen = request.page === shownPage && request.orientation === orientationDegrees;
-    const lines = dropCoveredLines(parseOcrLines(value), onScreen ? existingTextRects() : []);
+    const sameTurn = request.orientation === orientationDegrees;
+    const lines = dropCoveredLines(parseOcrLines(value), sameTurn ? existingTextRects(request.page) : []);
     ocrResults.set(request.page + ":" + request.orientation, lines);
-    if (onScreen) {
-        updateOcrLayer(shownPage);
+    if (sameTurn && request.page === currentPage) {
+        updateOcrLayer();
     }
     return lines.length;
 };
 
 globalThis.requestPageImage = function (requestId, maxSide) {
-    try {
-        channel.onPageImage(requestId, pageImageBase64(maxSide));
-    } catch (error) {
+    pageImageBase64(currentPage, maxSide).then(function (image) {
+        channel.onPageImage(requestId, image);
+    }).catch(function (error) {
         console.log("requestPageImage error: " + error);
         channel.onPageImage(requestId, "");
-    }
+    });
 };
 
 globalThis.setReadingMode = function (mode) {
@@ -636,12 +774,15 @@ globalThis.loadDocument = function () {
         }
     };
 
-    loadingTask.promise.then(function (newDoc) {
+    loadingTask.promise.then(async function (newDoc) {
         channel.onLoaded();
         pdfDoc = newDoc;
+        invalidateAll();
         cropBoxes.clear();
+        ocrResults.clear();
         annotations.reset();
         trimMargins = channel.getTrimMargins();
+        orientationDegrees = channel.getDocumentOrientationDegrees();
         channel.setNumPages(pdfDoc.numPages);
         pdfDoc.getMetadata().then(function (data) {
             channel.setDocumentProperties(JSON.stringify(data.info));
@@ -653,12 +794,37 @@ globalThis.loadDocument = function () {
         }).catch(function(error) {
             console.log("getOutline error: " + error);
         });
-        renderPage(channel.getPage(), false, false);
+        await startLayout();
     }, function (reason) {
         console.error(reason.name + ": " + reason.message);
         channel.onLoadError();
     });
 };
+
+/** Lays out the column for the open document and shows the remembered page. */
+async function startLayout() {
+    const target = Math.min(Math.max(1, channel.getPage()), pdfDoc.numPages);
+    buildSlots(pdfDoc.numPages);
+    applyInsets();
+    reportedPage = 0;
+    currentPage = target;
+    try {
+        const page = await ensureCropBox(await pdfDoc.getPage(target));
+        slots[target - 1].unit = unitOf(page);
+        let zoom = channel.getZoomRatio();
+        if (!(zoom > 0)) {
+            zoom = getDefaultZoomRatio(page);
+            channel.setZoomRatio(zoom);
+            zoom = channel.getZoomRatio();
+        }
+        zoomRatio = zoom;
+    } catch (error) {
+        console.log("layout error: " + error);
+    }
+    layoutAll();
+    scrollToPage(target);
+    measurePages();
+}
 
 /**
  * Applies the current system/app UI insets to the page margins without re-rendering, e.g. when
@@ -666,24 +832,16 @@ globalThis.loadDocument = function () {
  * the visible content stays put; at the edges this removes the empty margin instead.
  */
 globalThis.updateInsets = () => {
-    const ratio = globalThis.devicePixelRatio;
-    const cs = globalThis.getComputedStyle(canvas);
-    const oldLeft = parseFloat(cs.paddingLeft) || 0;
-    const oldTop = parseFloat(cs.paddingTop) || 0;
-    const left = channel.getInsetLeft() / ratio;
-    const top = channel.getInsetTop() / ratio;
-    canvas.style.paddingLeft = left + "px";
-    canvas.style.paddingTop = top + "px";
-    canvas.style.paddingRight = (channel.getInsetRight() / ratio) + "px";
-    canvas.style.paddingBottom = (channel.getInsetBottom() / ratio) + "px";
-    if (left !== oldLeft || top !== oldTop) {
-        scrollBy(left - oldLeft, top - oldTop);
+    const oldLeft = parseFloat(pagesDiv.style.paddingLeft) || 0;
+    const oldTop = parseFloat(pagesDiv.style.paddingTop) || 0;
+    const inset = applyInsets();
+    if (inset.left !== oldLeft || inset.top !== oldTop) {
+        const pinned = pinnedScrollY === globalThis.scrollY;
+        globalThis.scrollBy(inset.left - oldLeft, inset.top - oldTop);
+        if (pinned) {
+            pinnedScrollY = globalThis.scrollY;
+        }
     }
-    const width = parseFloat(cs.width);
-    const height = parseFloat(cs.height);
-    setLayerTransform(width, height, textLayerDiv);
-    setLayerTransform(width, height, ocrLayer);
-    annotations.reposition();
 };
 
 /** Turns trimming of white page margins on or off and shows the page again at its default zoom. */
@@ -692,37 +850,48 @@ globalThis.setTrimMargins = function (enabled) {
         return;
     }
     trimMargins = enabled;
-    cache.length = 0;
     // OCR boxes are fractions of the old image, which trimming changes.
     ocrResults.clear();
     if (pdfDoc === null) {
         return;
     }
+    invalidateAll();
+    for (const slot of slots) {
+        slot.unit = null;
+    }
+    measureGeneration++;
     userZoomed = false;
-    pdfDoc.getPage(channel.getPage()).then(ensureCropBox).then(function (page) {
-        channel.setZoomRatio(getDefaultZoomRatio(page, channel.getDocumentOrientationDegrees()));
-        globalThis.onRenderPage(0);
+    const number = currentPage;
+    pdfDoc.getPage(number).then(ensureCropBox).then(function (page) {
+        slots[number - 1].unit = unitOf(page);
+        channel.setZoomRatio(getDefaultZoomRatio(page));
+        zoomRatio = channel.getZoomRatio();
+        layoutAll();
+        scrollToPage(number);
+        measurePages();
     }).catch(function (error) {
         console.log("setTrimMargins error: " + error);
     });
 };
 
 globalThis.onresize = () => {
-    // clientWidth and clientHeight include the canvas padding.
-    const canvasStyle = globalThis.getComputedStyle(canvas);
-    setLayerTransform(parseFloat(canvasStyle.width), parseFloat(canvasStyle.height), textLayerDiv);
-    setLayerTransform(parseFloat(canvasStyle.width), parseFloat(canvasStyle.height), ocrLayer);
-    annotations.reposition();
-    if (pdfDoc !== null && !userZoomed) {
-        const pageNumber = channel.getPage();
-        pdfDoc.getPage(pageNumber).then(function(page) {
-            const degrees = channel.getDocumentOrientationDegrees();
-            const newDefaultZoom = getDefaultZoomRatio(page, degrees);
-            channel.setZoomRatio(newDefaultZoom);
-            globalThis.onRenderPage(0);
-        }).catch(function(err) {
-            console.log("onresize error: " + err);
+    if (pdfDoc === null || slots.length === 0) {
+        return;
+    }
+    if (!userZoomed) {
+        pdfDoc.getPage(currentPage).then(function (page) {
+            const newZoom = getDefaultZoomRatio(page);
+            channel.setZoomRatio(newZoom);
+            const zoom = channel.getZoomRatio();
+            if (zoom !== zoomRatio) {
+                applyZoom(zoom, 0, 0);
+            }
+            queueUpdate();
+        }).catch(function (error) {
+            console.log("onresize error: " + error);
         });
+    } else {
+        queueUpdate();
     }
 };
 
@@ -730,11 +899,10 @@ globalThis.onresize = () => {
 globalThis.requestPagesText = async function (requestId, from) {
     const texts = [];
     try {
-        const current = channel.getPage();
         for (let number = Math.max(1, from); number <= pdfDoc.numPages; number++) {
             const page = await pdfDoc.getPage(number);
             texts.push(joinTextItems((await page.getTextContent()).items));
-            if (number !== current) {
+            if (slots[number - 1]?.canvas == null) {
                 page.cleanup();
             }
         }

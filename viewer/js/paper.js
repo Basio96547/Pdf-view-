@@ -1,8 +1,9 @@
 // Paper reading mode.
 //
-// PDF pages are rendered with a pure white background. In paper mode the page canvas is blended
-// with `mix-blend-mode: multiply` over a tinted background that carries a subtle paper grain, so
-// white becomes a warm, easy on the eyes paper tone while black text stays black.
+// PDF pages are rendered with a pure white background. In paper mode each page picture is blended
+// with `mix-blend-mode: multiply` over the page's own tinted background that carries a subtle
+// paper grain, so white becomes a warm, easy on the eyes paper tone while black text stays black,
+// and the grain stays fixed to the page as it scrolls.
 
 export const DEFAULT_READING_MODE = "paper";
 
@@ -104,14 +105,19 @@ export function applyReadingMode(mode) {
     const root = document.documentElement;
     const body = document.body;
 
+    // The paper colour and grain are painted on each page (see .page in main.css), so they move
+    // with the page; around the pages the same paper shows a little darker.
     if (config === null) {
         root.classList.remove("reading-paper");
+        root.style.removeProperty("--paper-color");
+        root.style.removeProperty("--paper-grain");
         body.style.removeProperty("background-color");
-        body.style.removeProperty("background-image");
     } else {
         root.classList.add("reading-paper");
-        body.style.backgroundColor = config.color;
-        body.style.backgroundImage = config.grain > 0 ? `url("${getGrainDataUrl()}")` : "none";
+        root.style.setProperty("--paper-color", config.color);
+        root.style.setProperty("--paper-grain", config.grain > 0 ? `url("${getGrainDataUrl()}")` : "none");
+        body.style.backgroundColor = `color-mix(in srgb, ${config.color}, #000 14%)`;
     }
+    body.style.removeProperty("background-image");
     return applied;
 }

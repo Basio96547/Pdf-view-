@@ -13,24 +13,24 @@ body {
     background-color: #c0c0c0;
 }
 
-#container {
+#pages {
     --scale-factor: 1;
     --user-unit: 1;
     --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
     --scale-round-x: 1px;
     --scale-round-y: 1px;
 
-    width: 100%;
-    height: 100%;
-    display: grid;
-    place-items: center;
-}
-
-#container canvas,
-#container .textLayer {
-    /* overlay child elements on top of each other */
-    grid-row-start: 1;
-    grid-column-start: 1;
+    /* One column of pages, centred; as wide as the widest page so a zoomed page can be scrolled
+       to both of its edges. */
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: max-content;
+    min-width: 100%;
+    min-height: 100%;
 }
 
 canvas {

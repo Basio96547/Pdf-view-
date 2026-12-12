@@ -8,7 +8,6 @@ import android.icu.text.DecimalFormatSymbols
 import android.icu.text.NumberFormat
 import android.util.Log
 import android.view.MotionEvent
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -174,7 +173,6 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val TAG = "PdfViewerScreen"
@@ -472,10 +470,6 @@ fun PdfViewerScreen(
         }
     }
 
-    val viewConfiguration = remember { ViewConfiguration.get(context) }
-    val swipeThreshold = remember { viewConfiguration.scaledTouchSlop * 6 }
-    val swipeVelocityThreshold = remember { viewConfiguration.scaledMinimumFlingVelocity }
-
     DisposableEffect(webView) {
         val wv = webView ?: return@DisposableEffect onDispose {}
         GestureHelper.attach(context, wv, object : GestureHelper.GestureListener {
@@ -500,34 +494,11 @@ fun PdfViewerScreen(
                 return true
             }
 
+            // Pages scroll up and down in one column; a sideways swipe only pans a zoomed page.
             override fun onFling(
                 e1: MotionEvent?, e2: MotionEvent,
                 velocityX: Float, velocityY: Float
-            ): Boolean {
-                if (e1 == null) return false
-                // A fast pen stroke is writing, not a swipe to the next page.
-                if (viewModel.ink.value.enabled && e2.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) return false
-
-                val deltaX = e2.x - e1.x
-                val deltaY = e2.y - e1.y
-
-                if (abs(deltaX) > abs(deltaY) &&
-                    abs(deltaX) > swipeThreshold &&
-                    abs(velocityX) > swipeVelocityThreshold
-                ) {
-                    val target = when {
-                        deltaX < 0 && !wv.canScrollHorizontally(1) -> viewModel.page.value + 1
-                        deltaX > 0 && !wv.canScrollHorizontally(-1) -> viewModel.page.value - 1
-                        else -> return false
-                    }
-                    // Dragging a selection handle sideways is not a swipe: with text selected the page stays.
-                    wv.evaluateJavascript("isTextSelected()") { selection ->
-                        if (!selection.toBoolean()) jumpToPage(viewModel, wv, target)
-                    }
-                    return true
-                }
-                return false
-            }
+            ): Boolean = false
 
             override fun onZoom(scaleFactor: Float, focusX: Float, focusY: Float) {
                 if (viewModel.zoomRatio.value <= 0f) return

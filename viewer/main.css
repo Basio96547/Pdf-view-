@@ -1,26 +1,57 @@
 @import url(css/pdf_viewer.css);
 @import url(css/text_layer.css);
 
-/* Paper reading mode: multiply turns the white of the page into the paper colour set on the body
-   by paper.js while keeping the text black. */
-html.reading-paper #content {
+/* No scroll anchoring of its own: index.js keeps the page being read in place itself. */
+html {
+    overflow-anchor: none;
+}
+
+/* One page of the column. Its picture, text, highlights and ink fill it exactly. The paper colour
+   and grain belong to the page, so they scroll and zoom with it. */
+.page {
+    position: relative;
+    flex: none;
+    overflow: clip;
+    background-color: var(--paper-color, #fff);
+    background-image: var(--paper-grain, none);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+
+.page > canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+}
+
+/* Paper reading mode: multiply turns the white of the picture into the paper under it while
+   keeping the text black. */
+html.reading-paper .page > canvas {
     mix-blend-mode: multiply;
 }
 
+/* The text layer is sized by pdf.js in page units; centred, it also lines up when the page is
+   turned (pdf.js rotates it about its centre). */
+.page > .textLayer {
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+    z-index: 2;
+}
+
 /* Text recognized in pictures (OCR), laid over the page as invisible selectable text. */
-#container .ocrLayer {
-    grid-row-start: 1;
-    grid-column-start: 1;
-    /* Absolute like the text layer, so the same alignment applies when the page is wider than
-       the screen. */
+.ocrLayer {
     position: absolute;
-    z-index: 1;
+    inset: 0;
+    z-index: 2;
     overflow: clip;
     line-height: 1;
     pointer-events: none;
 }
 
-#container .ocrLayer[hidden] {
+#pages .ocrLayer[hidden],
+body > .ocrLayer {
     display: none;
 }
 
@@ -44,19 +75,13 @@ html.reading-paper #content {
 }
 
 /* The user's highlights: under the text layer so text stays selectable, blended like a marker. */
-#container .marksLayer {
-    grid-row-start: 1;
-    grid-column-start: 1;
+.marksLayer {
     position: absolute;
-    z-index: 0;
+    inset: 0;
+    z-index: 1;
     overflow: clip;
     pointer-events: none;
     mix-blend-mode: multiply;
-}
-
-#container .marksLayer[hidden],
-#container .inkLayer[hidden] {
-    display: none;
 }
 
 .marksLayer > .mark {
@@ -70,15 +95,16 @@ html.reading-paper #content {
 }
 
 /* Handwriting with the S Pen. Only takes touches while writing is turned on. */
-#container .inkLayer {
-    grid-row-start: 1;
-    grid-column-start: 1;
+.page > .inkLayer {
     position: absolute;
-    z-index: 2;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 3;
     pointer-events: none;
 }
 
-#container .inkLayer.active {
+.page > .inkLayer.active {
     pointer-events: auto;
     touch-action: none;
 }
@@ -111,7 +137,7 @@ html.reading-paper #content {
     left: 0;
     width: 0;
     height: 0;
-    z-index: 3;
+    z-index: 4;
     pointer-events: none;
 }
 
