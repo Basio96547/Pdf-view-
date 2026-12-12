@@ -53,4 +53,13 @@ npm test
 - **Paper reading mode**: page whites are multiplied with a paper tone and a subtle grain texture
   (`viewer/js/paper.js`). Choose *Paper*, *Warm paper (night)* or *Original (white)* from the viewer menu
   under *Reading mode*; the choice is remembered.
+- **On-device AI assistant** (`app/src/main/java/app/grapheneos/pdfviewer/ai`): install a LiteRT-LM model
+  (`.litertlm`, for example Gemma 3n) from the phone's storage and use it offline to explain, simplify or
+  translate (Arabic ↔ English) the page, a selection or the whole document, build mind maps, generate
+  multiple-choice quizzes and flashcards reviewed with spaced repetition (FSRS), and describe pictures and
+  charts (multimodal models). Long documents are condensed piece by piece to fit the model. Pages and
+  answers can be read aloud (TTS) and questions dictated (STT, on-device recognizer on Android 12+).
+- **Text inside pictures (OCR)**: *Select text in pictures (OCR)* in the viewer menu runs Tesseract
+  (Arabic + English, bundled `tessdata_fast` files, Apache-2.0) on the page and lays the recognized lines
+  over it as invisible text, so it can be selected, copied, explained or translated like normal PDF text.
 - **APK builds**: the `Build APK` workflow uploads an installable debug APK as a workflow artifact.

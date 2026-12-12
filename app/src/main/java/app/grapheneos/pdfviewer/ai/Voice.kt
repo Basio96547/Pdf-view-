@@ -2,7 +2,10 @@ package app.grapheneos.pdfviewer.ai
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -94,7 +97,10 @@ class TtsController(context: Context, private val onSpeakingChanged: (Boolean) -
     }
 }
 
-/** Dictation with the phone's speech recognizer (Arabic and English, offline when installed). */
+/**
+ * Dictation with the phone's speech recognizer (Arabic and English). On Android 12+ the on-device
+ * recognizer is used when the phone has one, so dictation works offline.
+ */
 class SttController(
     private val context: Context,
     private val onPartial: (String) -> Unit,
@@ -103,14 +109,31 @@ class SttController(
     private val onListeningChanged: (Boolean) -> Unit
 ) {
     private var recognizer: SpeechRecognizer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     val isAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
 
     /** Must be called on the main thread. [languageTag] is for example "ar-SA" or "en-US". */
-    fun start(languageTag: String) {
+    fun start(languageTag: String) = start(languageTag, allowOnDevice = true)
+
+    private fun start(languageTag: String, allowOnDevice: Boolean) {
         stop()
-        val created = SpeechRecognizer.createSpeechRecognizer(context)
+        // Android 12+ can recognize speech fully on the phone; prefer that, so dictation works
+        // offline and the audio never leaves the device.
+        val onDevice = allowOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        val created = if (onDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } else {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        }
         recognizer = created
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        }
         created.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = onListeningChanged(true)
             override fun onBeginningOfSpeech() {}
@@ -119,6 +142,15 @@ class SttController(
             override fun onEndOfSpeech() {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onError(error: Int) {
+                if (onDevice && isMissingLanguage(error)) {
+                    // The on-device model for this language is not installed: ask the phone to
+                    // download it for next time and use the regular recognizer now.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        runCatching { created.triggerModelDownload(intent) }
+                    }
+                    mainHandler.post { start(languageTag, allowOnDevice = false) }
+                    return
+                }
                 onListeningChanged(false)
                 this@SttController.onError()
             }
@@ -130,14 +162,13 @@ class SttController(
                 firstResult(results)?.let(onFinal)
             }
         })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-        }
         created.startListening(intent)
     }
+
+    private fun isMissingLanguage(error: Int): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
 
     fun stop() {
         recognizer?.let {

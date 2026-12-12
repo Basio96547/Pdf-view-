@@ -53,6 +53,12 @@ android {
         versionCode = 34
         versionName = versionCode.toString()
 
+        // 64-bit phones only (plus x86_64 for the emulator): the on-device AI and OCR libraries
+        // are large, and every extra CPU type adds their native code again.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
     }
