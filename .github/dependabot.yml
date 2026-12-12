@@ -18,3 +18,7 @@ updates:
       interval: daily
     target-branch: main
     open-pull-requests-limit: 20
+    ignore:
+      # pdf.js 6.5.x breaks page rendering in the instrumented tests (emulator WebView).
+      # Pinned to 6.2.108 until the cause is understood.
+      - dependency-name: "pdfjs-dist"
