@@ -20,7 +20,9 @@ data class Flashcard(
     val due: Long = 0L,
     val reps: Int = 0,
     val lapses: Int = 0,
-    val lastReview: Long = 0L
+    val lastReview: Long = 0L,
+    /** Where the card came from: empty, or "mistake" for a quiz question answered wrongly. */
+    val tag: String = ""
 ) {
     val isNew: Boolean get() = reps == 0
 }

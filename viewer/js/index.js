@@ -9,6 +9,8 @@ import { getSimplifiedOutline } from "./outline.js";
 import { applyReadingMode } from "./paper.js";
 import { fitSize, joinTextItems } from "./ai.js";
 import { dropCoveredLines, fillOcrLayer, parseOcrLines } from "./ocr.js";
+import { contentBounds, cropViewBox } from "./trim.js";
+import { createAnnotationLayers } from "./annotations.js";
 
 GlobalWorkerOptions.workerSrc = "/viewer/js/worker.js";
 
@@ -37,8 +39,21 @@ let useRender;
 const cache = [];
 const maxCached = 6;
 
+// Trimming of white page margins: page number -> trimmed view box, or null for the full page.
+let trimMargins = false;
+const cropBoxes = new Map();
+// Longest side, in pixels, of the small rendering used to find the printed area.
+const TRIM_SAMPLE_SIDE = 400;
+
 let isTextLayerVisible = false;
 let userZoomed = false;
+
+// Highlights, S Pen handwriting and the sentence being read aloud, over the page shown.
+const annotations = createAnnotationLayers({
+    canvas,
+    place: setLayerTransform,
+    textLayer: () => textLayerDiv,
+});
 
 function maybeRenderNextPage() {
     if (renderPending) {
@@ -105,9 +120,48 @@ function setLayerTransform(pageWidth, pageHeight, layerDiv) {
     layerDiv.style.translate = `${translate.X}px ${translate.Y}px`;
 }
 
+/** Viewport of the page, trimmed to its printed area when margin trimming is on. */
+function pageViewport(page, scale, rotation) {
+    const box = trimMargins ? cropBoxes.get(page.pageNumber) : null;
+    if (!box) {
+        return page.getViewport({ scale, rotation });
+    }
+    const PageViewport = page.getViewport({ scale: 1, rotation: 0 }).constructor;
+    return new PageViewport({ viewBox: box, userUnit: page.userUnit || 1, scale, rotation });
+}
+
+/** Works out the printed area of the page once, from a small rendering, when trimming is on. */
+function ensureCropBox(page) {
+    if (!trimMargins || cropBoxes.has(page.pageNumber)) {
+        return Promise.resolve(page);
+    }
+    const base = page.getViewport({ scale: 1, rotation: 0 });
+    const viewport = page.getViewport({
+        scale: TRIM_SAMPLE_SIDE / Math.max(base.width, base.height),
+        rotation: 0
+    });
+    const sample = document.createElement("canvas");
+    sample.width = Math.max(1, Math.floor(viewport.width));
+    sample.height = Math.max(1, Math.floor(viewport.height));
+    const context = sample.getContext("2d", { alpha: false, willReadFrequently: true });
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, sample.width, sample.height);
+    return page.render({ canvasContext: context, viewport }).promise.then(function () {
+        const image = context.getImageData(0, 0, sample.width, sample.height);
+        const pixelsPerUnit = sample.width / (page.view[2] - page.view[0]);
+        const bounds = contentBounds(image.data, sample.width, sample.height);
+        cropBoxes.set(page.pageNumber, cropViewBox(page.view, bounds, pixelsPerUnit));
+        return page;
+    }).catch(function (error) {
+        console.log("trim error: " + error);
+        cropBoxes.set(page.pageNumber, null);
+        return page;
+    });
+}
+
 function getDefaultZoomRatio(page, degrees) {
     const totalRotation = (degrees + page.rotate) % 360;
-    const viewport = page.getViewport({scale: 1, rotation: totalRotation});
+    const viewport = pageViewport(page, 1, totalRotation);
     const widthZoomRatio = document.body.clientWidth / viewport.width;
     const heightZoomRatio = document.body.clientHeight / viewport.height;
     return Math.max(Math.min(widthZoomRatio, heightZoomRatio, channel.getMaxZoomRatio()), channel.getMinZoomRatio());
@@ -139,6 +193,7 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
                 container.style.setProperty("--scale-factor", newZoomRatio.toString());
                 textLayerDiv.hidden = false;
                 updateOcrLayer(pageNumber);
+                annotations.show(pageNumber, cached.viewport);
             }
 
             pageRendering = false;
@@ -147,7 +202,7 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
         }
     }
 
-    pdfDoc.getPage(pageNumber).then(function(page) {
+    pdfDoc.getPage(pageNumber).then(ensureCropBox).then(function(page) {
         if (maybeRenderNextPage()) {
             return;
         }
@@ -161,7 +216,7 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
         }
 
         const totalRotation = (orientationDegrees + page.rotate) % 360;
-        const viewport = page.getViewport({scale: newZoomRatio, rotation: totalRotation});
+        const viewport = pageViewport(page, newZoomRatio, totalRotation);
 
         const scaleFactor = newZoomRatio / zoomRatio;
         const ratio = globalThis.devicePixelRatio;
@@ -193,6 +248,7 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
             if (zoom === 2) {
                 textLayerDiv.hidden = true;
                 ocrLayer.hidden = true;
+                annotations.hide();
                 pageRendering = false;
                 return;
             }
@@ -207,10 +263,7 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
         if (renderPixels > maxRenderPixels) {
             console.log(`resolution ${renderPixels} exceeds maximum allowed ${maxRenderPixels}`);
             const adjustedScale = Math.sqrt(maxRenderPixels / renderPixels);
-            newViewport = page.getViewport({
-                scale: newZoomRatio * adjustedScale,
-                rotation: totalRotation
-            });
+            newViewport = pageViewport(page, newZoomRatio * adjustedScale, totalRotation);
         }
 
         const newCanvas = document.createElement("canvas");
@@ -269,6 +322,7 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
                     container.style.setProperty("--scale-factor", newZoomRatio.toString());
                     textLayerDiv.hidden = false;
                     updateOcrLayer(pageNumber);
+                    annotations.show(pageNumber, viewport);
                 }
 
                 if (cache.length === maxCached) {
@@ -281,7 +335,8 @@ function renderPage(pageNumber, zoom, prerender, prerenderTrigger = 0) {
                     canvas: newCanvas,
                     textLayerDiv: newTextLayerDiv,
                     pageWidth: viewport.width,
-                    pageHeight: viewport.height
+                    pageHeight: viewport.height,
+                    viewport: viewport
                 });
 
                 pageRendering = false;
@@ -532,6 +587,9 @@ globalThis.loadDocument = function () {
     loadingTask.promise.then(function (newDoc) {
         channel.onLoaded();
         pdfDoc = newDoc;
+        cropBoxes.clear();
+        annotations.reset();
+        trimMargins = channel.getTrimMargins();
         channel.setNumPages(pdfDoc.numPages);
         pdfDoc.getMetadata().then(function (data) {
             channel.setDocumentProperties(JSON.stringify(data.info));
@@ -550,11 +608,57 @@ globalThis.loadDocument = function () {
     });
 };
 
+/**
+ * Applies the current system/app UI insets to the page margins without re-rendering, e.g. when
+ * the reader enters or leaves full screen. The scroll position is shifted by the same amount so
+ * the visible content stays put; at the edges this removes the empty margin instead.
+ */
+globalThis.updateInsets = () => {
+    const ratio = globalThis.devicePixelRatio;
+    const cs = globalThis.getComputedStyle(canvas);
+    const oldLeft = parseFloat(cs.paddingLeft) || 0;
+    const oldTop = parseFloat(cs.paddingTop) || 0;
+    const left = channel.getInsetLeft() / ratio;
+    const top = channel.getInsetTop() / ratio;
+    canvas.style.paddingLeft = left + "px";
+    canvas.style.paddingTop = top + "px";
+    canvas.style.paddingRight = (channel.getInsetRight() / ratio) + "px";
+    canvas.style.paddingBottom = (channel.getInsetBottom() / ratio) + "px";
+    if (left !== oldLeft || top !== oldTop) {
+        scrollBy(left - oldLeft, top - oldTop);
+    }
+    const width = parseFloat(cs.width);
+    const height = parseFloat(cs.height);
+    setLayerTransform(width, height, textLayerDiv);
+    setLayerTransform(width, height, ocrLayer);
+    annotations.reposition();
+};
+
+/** Turns trimming of white page margins on or off and shows the page again at its default zoom. */
+globalThis.setTrimMargins = function (enabled) {
+    if (trimMargins === enabled) {
+        return;
+    }
+    trimMargins = enabled;
+    cache.length = 0;
+    if (pdfDoc === null) {
+        return;
+    }
+    userZoomed = false;
+    pdfDoc.getPage(channel.getPage()).then(ensureCropBox).then(function (page) {
+        channel.setZoomRatio(getDefaultZoomRatio(page, channel.getDocumentOrientationDegrees()));
+        globalThis.onRenderPage(0);
+    }).catch(function (error) {
+        console.log("setTrimMargins error: " + error);
+    });
+};
+
 globalThis.onresize = () => {
     // clientWidth and clientHeight include the canvas padding.
     const canvasStyle = globalThis.getComputedStyle(canvas);
     setLayerTransform(parseFloat(canvasStyle.width), parseFloat(canvasStyle.height), textLayerDiv);
     setLayerTransform(parseFloat(canvasStyle.width), parseFloat(canvasStyle.height), ocrLayer);
+    annotations.reposition();
     if (pdfDoc !== null && !userZoomed) {
         const pageNumber = channel.getPage();
         pdfDoc.getPage(pageNumber).then(function(page) {
@@ -566,4 +670,56 @@ globalThis.onresize = () => {
             console.log("onresize error: " + err);
         });
     }
+};
+
+/** Text of every page from [from] to the end, as a JSON array, for reading aloud and search. */
+globalThis.requestPagesText = async function (requestId, from) {
+    const texts = [];
+    try {
+        const current = channel.getPage();
+        for (let number = Math.max(1, from); number <= pdfDoc.numPages; number++) {
+            const page = await pdfDoc.getPage(number);
+            texts.push(joinTextItems((await page.getTextContent()).items));
+            if (number !== current) {
+                page.cleanup();
+            }
+        }
+    } catch (error) {
+        console.log("requestPagesText error: " + error);
+    }
+    channel.onPageText(requestId, JSON.stringify(texts));
+};
+
+/** Highlights the selected text; returns its page, text and boxes as JSON, or "". */
+globalThis.highlightSelection = function () {
+    const found = annotations.selectionForHighlight();
+    return found === null ? "" : JSON.stringify(found);
+};
+
+/** Redraws the highlights and handwriting after the app changed them. */
+globalThis.refreshMarks = function () {
+    annotations.refresh();
+};
+
+/** Turns S Pen writing on or off: {enabled, tool: "pen" | "highlighter" | "eraser", color}. */
+globalThis.setInkMode = function (options) {
+    annotations.setInkMode(options);
+};
+
+globalThis.undoInk = function () {
+    return annotations.undoInk();
+};
+
+globalThis.clearInk = function () {
+    annotations.clearInk();
+};
+
+/** Id of the highlight the user just tapped, or "". */
+globalThis.takeMarkTap = function () {
+    return annotations.takeMarkTap();
+};
+
+/** Marks the sentence being read aloud on the page. */
+globalThis.markSpoken = function (sentence) {
+    return annotations.markSpoken(sentence);
 };

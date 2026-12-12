@@ -3,7 +3,17 @@ package app.grapheneos.pdfviewer.library
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.grapheneos.pdfviewer.search.DocHit
+import app.grapheneos.pdfviewer.search.LibraryIndexer
+import app.grapheneos.pdfviewer.search.SearchIndex
+import app.grapheneos.pdfviewer.study.DocKey
+import app.grapheneos.pdfviewer.study.Progress
+import app.grapheneos.pdfviewer.study.ReadingProgress
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +27,7 @@ import java.util.Locale
 
 enum class LibrarySort { Recent, Name, Size }
 
+@OptIn(FlowPreview::class)
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val allFiles = MutableStateFlow<List<PdfFile>>(emptyList())
@@ -43,6 +54,65 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         filterAndSort(list, query, sort)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Reading position of each file, by document key. */
+    private val _progress = MutableStateFlow<Map<String, Progress>>(emptyMap())
+    val progress: StateFlow<Map<String, Progress>> = _progress.asStateFlow()
+
+    fun fileForKey(key: String): PdfFile? = allFiles.value.firstOrNull { DocKey.of(it.name, it.sizeBytes) == key }
+
+    fun progressOf(file: PdfFile): Progress? = _progress.value[DocKey.of(file.name, file.sizeBytes)]
+
+    fun reloadProgress() {
+        viewModelScope.launch {
+            _progress.value = withContext(Dispatchers.IO) { ReadingProgress.all(getApplication()) }
+        }
+    }
+
+    /** Pages inside the PDFs that contain the search words. */
+    private val _contentHits = MutableStateFlow<List<DocHit>>(emptyList())
+    val contentHits: StateFlow<List<DocHit>> = _contentHits.asStateFlow()
+
+    /** Files read for the search index so far and in total, while indexing runs; null otherwise. */
+    private val _indexing = MutableStateFlow<Pair<Int, Int>?>(null)
+    val indexing: StateFlow<Pair<Int, Int>?> = _indexing.asStateFlow()
+
+    private var indexJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            _query.debounce(250).distinctUntilChanged().collect { runContentSearch(it) }
+        }
+    }
+
+    private suspend fun runContentSearch(query: String) {
+        _contentHits.value = if (query.trim().length < 2) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.IO) {
+                try {
+                    SearchIndex.get(getApplication()).search(query)
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+        }
+    }
+
+    private fun indexInBackground(files: List<PdfFile>) {
+        indexJob?.cancel()
+        indexJob = viewModelScope.launch {
+            try {
+                val added = LibraryIndexer.indexNew(getApplication(), files) { done, total ->
+                    _indexing.value = if (done < total) done to total else null
+                }
+                if (added > 0) runContentSearch(_query.value)
+            } catch (_: Exception) {
+            } finally {
+                _indexing.value = null
+            }
+        }
+    }
+
     fun refresh() {
         if (_loading.value) return
         _loading.value = true
@@ -51,6 +121,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 allFiles.value = withContext(Dispatchers.IO) {
                     PdfScanner.scan(getApplication())
                 }
+                reloadProgress()
+                indexInBackground(allFiles.value)
             } catch (_: SecurityException) {
                 allFiles.value = emptyList()
             } finally {

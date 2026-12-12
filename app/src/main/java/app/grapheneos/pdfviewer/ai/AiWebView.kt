@@ -4,24 +4,158 @@ import android.content.Context
 import android.graphics.Rect
 import android.view.ActionMode
 import android.view.Menu
+import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewConfiguration
 import android.webkit.WebView
+import android.widget.PopupMenu
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** One entry of the glass selection menu: an assistant action, or an item of the WebView menu. */
+data class SelectionMenuItem(val title: String, val action: SelectionAction?, val menuIndex: Int = -1)
+
+/** What the glass selection menu shows, anchored to the selection in WebView coordinates. */
+data class SelectionMenuState(val items: List<SelectionMenuItem>, val anchor: Rect, val hidden: Boolean)
 
 /**
- * WebView that adds the AI actions (explain, simplify, translate, read aloud) to the text
- * selection menu of the PDF page.
+ * WebView whose text selection menu is drawn by the app (see [selectionMenu]) instead of the
+ * system floating toolbar, with the AI actions (summarize, explain, read aloud, ...) first.
  */
 class AiWebView(context: Context) : WebView(context) {
 
     /** Called when the user picks an AI action for the current selection. */
     var selectionActionHandler: ((SelectionAction) -> Unit)? = null
 
+    private val _selectionMenu = MutableStateFlow<SelectionMenuState?>(null)
+    val selectionMenu: StateFlow<SelectionMenuState?> = _selectionMenu.asStateFlow()
+
+    private var floatingMode: GlassActionMode? = null
+
     override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
         val original = callback ?: return super.startActionMode(callback, type)
-        return super.startActionMode(AiActionModeCallback(original), type)
+        if (type != ActionMode.TYPE_FLOATING) {
+            return super.startActionMode(AiActionModeCallback(original), type)
+        }
+        floatingMode?.finish()
+        val mode = GlassActionMode(original)
+        if (!mode.create()) return null
+        floatingMode = mode
+        return mode
     }
 
+    /** Runs an entry the user tapped in the glass selection menu. */
+    fun onSelectionMenuItem(item: SelectionMenuItem) {
+        floatingMode?.click(item)
+    }
+
+    override fun onDetachedFromWindow() {
+        floatingMode?.finish()
+        super.onDetachedFromWindow()
+    }
+
+    /**
+     * Action mode with no UI of its own: it keeps the WebView's menu (copy, select all, share...)
+     * and publishes it with the assistant actions to [selectionMenu] for Compose to draw.
+     */
+    private inner class GlassActionMode(private val callback: ActionMode.Callback) : ActionMode() {
+        private val menu: Menu = PopupMenu(context, this@AiWebView).menu
+        private var hidden = false
+        private var finished = false
+        private val showAgain = Runnable {
+            hidden = false
+            publish()
+        }
+
+        init {
+            type = TYPE_FLOATING
+        }
+
+        fun create(): Boolean {
+            if (!callback.onCreateActionMode(this, menu)) return false
+            callback.onPrepareActionMode(this, menu)
+            publish()
+            return true
+        }
+
+        fun click(item: SelectionMenuItem) {
+            val action = item.action
+            if (action != null) {
+                selectionActionHandler?.invoke(action)
+                finish()
+                return
+            }
+            if (item.menuIndex in 0 until menu.size()) {
+                callback.onActionItemClicked(this, menu.getItem(item.menuIndex))
+            }
+        }
+
+        private fun publish() {
+            if (finished) return
+            val rect = Rect()
+            if (callback is ActionMode.Callback2) {
+                callback.onGetContentRect(this, this@AiWebView, rect)
+            } else {
+                rect.set(0, 0, width, height)
+            }
+            val items = buildList {
+                SelectionAction.entries.forEach { add(SelectionMenuItem(context.getString(it.labelRes), it)) }
+                for (index in 0 until menu.size()) {
+                    val item = menu.getItem(index)
+                    val title = item.title?.toString()
+                    if (item.isVisible && item.isEnabled && !title.isNullOrBlank()) {
+                        add(SelectionMenuItem(title, null, index))
+                    }
+                }
+            }
+            _selectionMenu.value = SelectionMenuState(items, rect, hidden)
+        }
+
+        override fun invalidate() {
+            if (finished) return
+            callback.onPrepareActionMode(this, menu)
+            publish()
+        }
+
+        override fun invalidateContentRect() = publish()
+
+        override fun hide(duration: Long) {
+            removeCallbacks(showAgain)
+            if (duration == 0L) {
+                hidden = false
+                publish()
+                return
+            }
+            hidden = true
+            publish()
+            val delay = if (duration < 0) ViewConfiguration.getDefaultActionModeHideDuration() else duration
+            postDelayed(showAgain, delay)
+        }
+
+        override fun finish() {
+            if (finished) return
+            finished = true
+            removeCallbacks(showAgain)
+            if (floatingMode === this) floatingMode = null
+            _selectionMenu.value = null
+            callback.onDestroyActionMode(this)
+        }
+
+        override fun setTitle(title: CharSequence?) = Unit
+        override fun setTitle(resId: Int) = Unit
+        override fun setSubtitle(subtitle: CharSequence?) = Unit
+        override fun setSubtitle(resId: Int) = Unit
+        override fun setCustomView(view: View?) = Unit
+        override fun getMenu(): Menu = menu
+        override fun getTitle(): CharSequence? = null
+        override fun getSubtitle(): CharSequence? = null
+        override fun getCustomView(): View? = null
+        override fun getMenuInflater(): MenuInflater = MenuInflater(context)
+    }
+
+    /** Used for non-floating (primary) action modes, where the system draws the menu. */
     private inner class AiActionModeCallback(
         private val original: ActionMode.Callback
     ) : ActionMode.Callback2() {

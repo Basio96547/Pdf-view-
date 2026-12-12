@@ -1,5 +1,6 @@
 package app.grapheneos.pdfviewer.ui
 
+import android.view.WindowManager
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -34,12 +35,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -55,17 +58,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 
 /**
- * "Liquid glass" look: translucent, softly lit surfaces floating over a calm colour backdrop,
- * with springy press feedback. Real background blur is not available for Compose content, so the
- * glass is made of a translucent fill, a light edge and a soft shadow.
+ * "Liquid glass" look: clear, colourless surfaces floating over a calm backdrop, with springy press
+ * feedback. Each surface has a translucent fill, a specular sheen across its top, a lit rim and a
+ * soft shadow. Bars that float over scrolling content ([glassChrome]) also blur what is behind them
+ * (see Backdrop.kt); dialogs blur the screen behind them ([GlassAlertDialog]).
+ *
+ * There is no accent colour: icons and controls use the text colour ([GlassStyle.ink]).
  */
 @Immutable
 data class GlassStyle(
@@ -75,9 +85,18 @@ data class GlassStyle(
     val edgeDark: Color,
     val shadow: Color,
     val selectedFill: Color,
-    val accent: Color,
+    /** Colour of icons, controls and text on glass: near black or near white, never a hue. */
+    val ink: Color,
+    /** Highlight across the top of a surface, where light would catch curved glass. */
+    val sheen: Color,
+    /** Fill of bars that blur the content behind them, and the fill used without blur support. */
+    val chromeBlurred: Color,
+    val chromeSolid: Color,
     val dark: Boolean
-)
+) {
+    /** Kept for existing callers: the accent of the glass UI is its ink. */
+    val accent: Color get() = ink
+}
 
 @Composable
 fun glassStyle(): GlassStyle {
@@ -90,7 +109,10 @@ fun glassStyle(): GlassStyle {
             edgeDark = Color.White.copy(alpha = 0.06f),
             shadow = Color.Black.copy(alpha = 0.45f),
             selectedFill = Color.White.copy(alpha = 0.24f),
-            accent = IosBlueDark,
+            ink = InkDark,
+            sheen = Color.White.copy(alpha = 0.10f),
+            chromeBlurred = Color(0xFF1C1C1E).copy(alpha = 0.42f),
+            chromeSolid = Color(0xFF1C1C1E).copy(alpha = 0.9f),
             dark = true
         )
     } else {
@@ -101,26 +123,53 @@ fun glassStyle(): GlassStyle {
             edgeDark = Color.White.copy(alpha = 0.25f),
             shadow = Color(0xFF6B5B3E).copy(alpha = 0.18f),
             selectedFill = Color.White.copy(alpha = 0.95f),
-            accent = IosBlue,
+            ink = InkLight,
+            sheen = Color.White.copy(alpha = 0.55f),
+            chromeBlurred = Color.White.copy(alpha = 0.38f),
+            chromeSolid = Color(0xFFFBF8F1).copy(alpha = 0.92f),
             dark = false
         )
     }
 }
 
-/** A glass surface: translucent fill, lit edge and soft shadow, clipped to [shape]. */
+/** A glass surface: translucent fill, sheen, lit rim and soft shadow, clipped to [shape]. */
 fun Modifier.glass(style: GlassStyle, shape: Shape, elevation: Dp = 14.dp): Modifier = this
     .shadow(elevation, shape, ambientColor = style.shadow, spotColor = style.shadow)
     .clip(shape)
     .background(Brush.verticalGradient(listOf(style.fillTop, style.fillBottom)))
+    .glassFinish(style, shape)
+
+/** Sheen and rim shared by every glass surface. */
+private fun Modifier.glassFinish(style: GlassStyle, shape: Shape): Modifier = this
+    .drawBehind {
+        drawRect(Brush.verticalGradient(0f to style.sheen, 0.5f to Color.Transparent))
+    }
     .border(
         width = 1.dp,
+        // Bright at the top-left and bottom-right corners, like light running around a glass edge.
         brush = Brush.linearGradient(
-            listOf(style.edgeLight, style.edgeDark, style.edgeLight.copy(alpha = style.edgeLight.alpha * 0.5f)),
+            listOf(style.edgeLight, style.edgeDark, style.edgeDark, style.edgeLight.copy(alpha = style.edgeLight.alpha * 0.6f)),
             start = Offset.Zero,
             end = Offset.Infinite
         ),
         shape = shape
     )
+
+/**
+ * Glass for bars that float over scrolling content: blurs [backdrop] behind it where the phone
+ * supports it, otherwise a dense fill keeps the content below from showing through.
+ */
+@Composable
+fun Modifier.glassChrome(backdrop: Backdrop?, shape: Shape, elevation: Dp = 12.dp): Modifier {
+    val style = glassStyle()
+    val blurred = backdrop != null && backdropBlurSupported
+    return this
+        .shadow(elevation, shape, ambientColor = style.shadow, spotColor = style.shadow)
+        .backdropBlur(backdrop, shape)
+        .clip(shape)
+        .background(if (blurred) style.chromeBlurred else style.chromeSolid)
+        .glassFinish(style, shape)
+}
 
 /** Springy shrink while pressed, like iOS controls. */
 @Composable
@@ -134,9 +183,17 @@ fun Modifier.pressScale(interaction: MutableInteractionSource, pressedScale: Flo
     return this.scale(scale)
 }
 
-/** Calm, slowly drifting colour field the glass floats on. */
+/**
+ * Calm, slowly drifting colour field the glass floats on. With a [backdrop], the field and
+ * [content] are recorded for the [overlay]'s glass bars to blur; the overlay is drawn on top.
+ */
 @Composable
-fun GlassBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+fun GlassBackdrop(
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
+    overlay: @Composable BoxScope.() -> Unit = {},
+    content: @Composable BoxScope.() -> Unit
+) {
     val dark = isSystemInDarkTheme()
     val drift by rememberInfiniteTransition(label = "backdrop").animateFloat(
         initialValue = 0f,
@@ -156,33 +213,37 @@ fun GlassBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.(
         listOf(Color(0xFFFFD6A5), Color(0xFFA9C8FF), Color(0xFFE2C9FF))
     }
     val blobAlpha = if (dark) 0.42f else 0.55f
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .drawBehind {
-                drawRect(Brush.verticalGradient(base))
-                val w = size.width
-                val h = size.height
-                val r = maxOf(w, h) * 0.55f
-                val centers = listOf(
-                    Offset(w * (0.15f + 0.2f * drift), h * (0.12f + 0.06f * drift)),
-                    Offset(w * (0.95f - 0.25f * drift), h * (0.42f + 0.1f * drift)),
-                    Offset(w * (0.3f + 0.3f * drift), h * (0.95f - 0.12f * drift))
-                )
-                centers.forEachIndexed { i, c ->
-                    drawCircle(
-                        Brush.radialGradient(
-                            listOf(blobs[i].copy(alpha = blobAlpha), Color.Transparent),
-                            center = c,
-                            radius = r
-                        ),
-                        radius = r,
-                        center = c
+    Box(modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (backdrop != null) Modifier.backdropSource(backdrop) else Modifier)
+                .drawBehind {
+                    drawRect(Brush.verticalGradient(base))
+                    val w = size.width
+                    val h = size.height
+                    val r = maxOf(w, h) * 0.55f
+                    val centers = listOf(
+                        Offset(w * (0.15f + 0.2f * drift), h * (0.12f + 0.06f * drift)),
+                        Offset(w * (0.95f - 0.25f * drift), h * (0.42f + 0.1f * drift)),
+                        Offset(w * (0.3f + 0.3f * drift), h * (0.95f - 0.12f * drift))
                     )
-                }
-            },
-        content = content
-    )
+                    centers.forEachIndexed { i, c ->
+                        drawCircle(
+                            Brush.radialGradient(
+                                listOf(blobs[i].copy(alpha = blobAlpha), Color.Transparent),
+                                center = c,
+                                radius = r
+                            ),
+                            radius = r,
+                            center = c
+                        )
+                    }
+                },
+            content = content
+        )
+        overlay()
+    }
 }
 
 /** A floating glass card. Clickable cards shrink with a spring while pressed. */
@@ -218,19 +279,21 @@ fun GlassButton(
     val style = glassStyle()
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(50)
-    val contentColor = when {
-        prominent -> Color.White
-        else -> style.accent
-    }
+    val contentColor = style.ink
     val base = modifier
         .alpha(if (enabled) 1f else 0.45f)
         .pressScale(interaction)
+    // The main action is clearer glass that catches more light, not a coloured button.
     val surface = if (prominent) {
-        base
-            .shadow(12.dp, shape, ambientColor = style.accent.copy(alpha = 0.4f), spotColor = style.accent.copy(alpha = 0.4f))
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(style.accent.copy(alpha = 0.95f), style.accent)))
-            .border(1.dp, Color.White.copy(alpha = 0.35f), shape)
+        base.glass(
+            style.copy(
+                fillTop = style.selectedFill,
+                fillBottom = style.fillTop,
+                sheen = style.sheen.copy(alpha = (style.sheen.alpha * 1.6f).coerceAtMost(1f))
+            ),
+            shape,
+            elevation = 12.dp
+        )
     } else {
         base.glass(style, shape, elevation = 8.dp)
     }
@@ -289,7 +352,7 @@ fun GlassIconButton(
                 onClick = onClick
             )
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = MaterialTheme.colorScheme.onSurface)
+        Icon(icon, contentDescription = contentDescription, tint = style.ink)
     }
 }
 
@@ -378,3 +441,89 @@ fun GlassBar(
         )
     }
 }
+
+/** Denser glass for things that float over the page itself (selection menu), so text stays readable. */
+@Composable
+fun floatingGlassStyle(): GlassStyle {
+    val style = glassStyle()
+    return if (style.dark) {
+        style.copy(fillTop = Color(0xFF3A3A3C).copy(alpha = 0.95f), fillBottom = Color(0xFF2C2C2E).copy(alpha = 0.93f))
+    } else {
+        style.copy(fillTop = Color.White.copy(alpha = 0.94f), fillBottom = Color.White.copy(alpha = 0.82f))
+    }
+}
+
+/** Shape of glass dialogs. */
+val GlassDialogShape = RoundedCornerShape(30.dp)
+
+/**
+ * Fill of glass dialogs. Where the screen behind can be blurred it is lighter, so the blurred page
+ * glows through; otherwise nearly opaque so the page does not hurt legibility.
+ */
+@Composable
+fun glassDialogColor(): Color {
+    val alpha = if (backdropBlurSupported) 0.78f else 0.96f
+    return if (isSystemInDarkTheme()) Color(0xFF2C2C2E).copy(alpha = alpha) else Color(0xFFFDFBF7).copy(alpha = alpha)
+}
+
+/**
+ * Blurs everything behind the dialog this is placed in (Android 12 and later, when the phone allows
+ * cross-window blur), instead of only dimming it.
+ */
+@Composable
+fun DialogBackgroundBlur(radius: Dp = 36.dp) {
+    if (!backdropBlurSupported) return
+    val view = LocalView.current
+    val px = with(LocalDensity.current) { radius.roundToPx() }
+    DisposableEffect(view, px) {
+        var parent = view.parent
+        while (parent != null && parent !is DialogWindowProvider) parent = parent.parent
+        (parent as? DialogWindowProvider)?.window?.let { window ->
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            window.attributes = window.attributes.apply { blurBehindRadius = px }
+            window.setDimAmount(0.18f)
+        }
+        onDispose {}
+    }
+}
+
+/** Material alert dialog dressed as glass: rounded, translucent, blurring the screen behind. */
+@Composable
+fun GlassAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    properties: DialogProperties = DialogProperties()
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        confirmButton = {
+            DialogBackgroundBlur()
+            confirmButton()
+        },
+        modifier = modifier.clip(GlassDialogShape).glassFinish(glassStyle(), GlassDialogShape),
+        dismissButton = dismissButton,
+        title = title,
+        text = text,
+        shape = GlassDialogShape,
+        containerColor = glassDialogColor(),
+        tonalElevation = 0.dp,
+        properties = properties
+    )
+}
+
+private val ReaderBarShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+
+/** Dark glass for the reader's top bar: rounded lower corners, soft shadow and a lit lower edge. */
+fun Modifier.readerGlassBar(): Modifier = this
+    .shadow(16.dp, ReaderBarShape, ambientColor = Color.Black.copy(alpha = 0.4f), spotColor = Color.Black.copy(alpha = 0.4f))
+    .clip(ReaderBarShape)
+    .background(Brush.verticalGradient(listOf(Color(0xFF1C1C1E).copy(alpha = 0.88f), Color(0xFF2C2C2E).copy(alpha = 0.74f))))
+    .border(
+        width = 1.dp,
+        brush = Brush.verticalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.22f))),
+        shape = ReaderBarShape
+    )

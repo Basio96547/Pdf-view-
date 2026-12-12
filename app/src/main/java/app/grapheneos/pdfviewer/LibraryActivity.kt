@@ -12,7 +12,27 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.lifecycleScope
+import android.widget.Toast
+import app.grapheneos.pdfviewer.ai.DeckStore
+import app.grapheneos.pdfviewer.library.LibraryMenuItem
+import app.grapheneos.pdfviewer.library.ReminderDialog
+import app.grapheneos.pdfviewer.study.ReviewReminder
+import app.grapheneos.pdfviewer.study.ReviewWidget
+import app.grapheneos.pdfviewer.study.StudyBackup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.grapheneos.pdfviewer.PdfViewer.Companion.PDF_MIME
@@ -26,14 +46,41 @@ import app.grapheneos.pdfviewer.ui.PdfViewerTheme
 /** Launcher screen: lists every PDF on the phone with a search bar. */
 class LibraryActivity : ComponentActivity() {
 
+    companion object {
+        /** Opens the flashcard review at once (from the reminder and the widget). */
+        const val EXTRA_OPEN_REVIEW = "app.grapheneos.pdfviewer.OPEN_REVIEW"
+    }
+
     private val viewModel: LibraryViewModel by viewModels()
     private val aiViewModel: AiViewModel by viewModels()
     private var showAi by mutableStateOf(false)
+    private var aiStartsReviewing by mutableStateOf(false)
+    private var showReminder by mutableStateOf(false)
     private var hasAccess by mutableStateOf(false)
 
     private val requestStoragePermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             updateAccess()
+        }
+
+    private val requestNotifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) toast(getString(R.string.reminder_permission_denied))
+        }
+
+    private val exportAnki =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            if (uri != null) writeTo(uri, R.string.export_anki_done) { StudyBackup.ankiText(DeckStore(this).all()) }
+        }
+
+    private val exportBackup =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null) writeTo(uri, R.string.backup_done) { StudyBackup.export(this) }
+        }
+
+    private val importBackup =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) restoreFrom(uri)
         }
 
     private val pickDocument =
@@ -45,6 +92,7 @@ class LibraryActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         hasAccess = PdfScanner.hasStorageAccess(this)
+        if (savedInstanceState == null) handleReviewIntent(intent)
 
         setContent {
             PdfViewerTheme {
@@ -54,11 +102,105 @@ class LibraryActivity : ComponentActivity() {
                     onRequestAccess = ::requestAccess,
                     onOpenFile = { openPdf(it.uri) },
                     onPickFile = { pickDocument.launch(arrayOf(PDF_MIME)) },
-                    onOpenAi = { showAi = true }
+                    onOpenAi = {
+                        aiStartsReviewing = false
+                        showAi = true
+                    },
+                    onOpenAtPage = { uri, page -> openPdf(uri, page) },
+                    menuItems = listOf(
+                        LibraryMenuItem(getString(R.string.menu_review), Icons.Outlined.Style) { openReview() },
+                        LibraryMenuItem(getString(R.string.menu_reminder), Icons.Outlined.NotificationsActive) {
+                            showReminder = true
+                        },
+                        LibraryMenuItem(getString(R.string.menu_export_anki), Icons.Outlined.FileDownload) {
+                            exportAnki.launch("pdfviewer-anki-${today()}.txt")
+                        },
+                        LibraryMenuItem(getString(R.string.menu_backup), Icons.Outlined.Backup) {
+                            exportBackup.launch("pdfviewer-backup-${today()}.json")
+                        },
+                        LibraryMenuItem(getString(R.string.menu_restore), Icons.Outlined.Restore) {
+                            importBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                        }
+                    )
                 )
                 if (showAi) {
-                    AiPanel(viewModel = aiViewModel, pageAccess = null, onDismiss = { showAi = false })
+                    AiPanel(
+                        viewModel = aiViewModel,
+                        pageAccess = null,
+                        onDismiss = { showAi = false },
+                        startReviewing = aiStartsReviewing
+                    )
                 }
+                if (showReminder) {
+                    ReminderDialog(
+                        initial = ReviewReminder.settings(this),
+                        onSave = { settings ->
+                            showReminder = false
+                            ReviewReminder.save(this, settings)
+                            if (settings.enabled && !ReviewReminder.canNotify(this) &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                            ) {
+                                requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
+                        onDismiss = { showReminder = false }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleReviewIntent(intent)
+    }
+
+    private fun handleReviewIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_REVIEW, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_REVIEW)
+            openReview()
+        }
+    }
+
+    private fun openReview() {
+        aiStartsReviewing = true
+        showAi = true
+    }
+
+    private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    private fun writeTo(uri: Uri, doneMessage: Int, content: () -> String) {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openOutputStream(uri, "wt")?.use { it.write(content().toByteArray()) } != null
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            toast(getString(if (ok) doneMessage else R.string.export_failed))
+        }
+    }
+
+    private fun restoreFrom(uri: Uri) {
+        lifecycleScope.launch {
+            val summary = withContext(Dispatchers.IO) {
+                try {
+                    val text = contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+                    text?.let { StudyBackup.restore(this@LibraryActivity, it) }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (summary == null) {
+                toast(getString(R.string.restore_failed))
+            } else {
+                toast(getString(R.string.restore_done, summary.cards, summary.documents))
+                aiViewModel.refreshDeck()
+                viewModel.reloadProgress()
             }
         }
     }
@@ -90,11 +232,12 @@ class LibraryActivity : ComponentActivity() {
         }
     }
 
-    private fun openPdf(uri: Uri) {
+    private fun openPdf(uri: Uri, page: Int = 0) {
         val intent = Intent(this, PdfViewer::class.java).apply {
             action = Intent.ACTION_VIEW
             setDataAndType(uri, PDF_MIME)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (page > 0) putExtra(PdfViewer.EXTRA_PAGE, page)
         }
         startActivity(intent)
     }

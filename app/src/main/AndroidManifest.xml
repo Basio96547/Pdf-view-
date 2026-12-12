@@ -15,6 +15,14 @@
     <!-- Dictating questions to the AI assistant. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Daily review reminder: the notification, and setting the alarm again after a restart. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Listen mode keeps reading the lecture aloud with the screen off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
     <!-- Needed on Android 11+ to find the phone's text-to-speech and speech recognition services. -->
     <queries>
         <intent>
@@ -50,6 +58,30 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
+
+        <receiver android:name=".study.ReminderReceiver"
+                android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver android:name=".study.ReviewWidget"
+                android:exported="false"
+                android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                    android:resource="@xml/widget_review_info" />
+        </receiver>
+
+        <service android:name=".study.ListenService"
+                android:exported="false"
+                android:foregroundServiceType="mediaPlayback" />
 
         <meta-data android:name="android.webkit.WebView.MetricsOptOut"
                 android:value="true" />

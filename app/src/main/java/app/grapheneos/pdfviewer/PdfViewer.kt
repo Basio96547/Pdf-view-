@@ -18,6 +18,8 @@ class PdfViewer : ComponentActivity() {
     companion object {
         private const val TAG = "PdfViewer"
         const val PDF_MIME = "application/pdf"
+        /** Page to open at (1-based), for search results and notes. */
+        const val EXTRA_PAGE = "app.grapheneos.pdfviewer.PAGE"
     }
 
     val viewModel: PdfViewModel by viewModels()
@@ -47,7 +49,11 @@ class PdfViewer : ComponentActivity() {
                 }
                 viewModel.setUri(intent.data)
                 viewModel.resetDocumentState()
+                viewModel.identifyDocument(intent.getIntExtra(EXTRA_PAGE, 0).takeIf { it > 0 })
             }
+        } else if (savedInstanceState != null && viewModel.docInfo == null && viewModel.uri.value != null) {
+            // Back after the process was stopped: find the notes again, keep the restored page.
+            viewModel.identifyDocument(viewModel.page.value)
         }
 
         setContent {

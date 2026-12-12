@@ -85,6 +85,10 @@ class AiLogicTest {
         assertFalse(ModelStore.isModelFileName("notes.pdf"))
         assertEquals("evil.litertlm", ModelStore.safeFileName("../../evil.litertlm"))
         assertEquals("a_b.litertlm", ModelStore.safeFileName("a:b.litertlm"))
+        assertTrue(ModelStore.isModelFileName("Qwen3-4B-Q4_K_M.gguf"))
+        assertEquals(ModelKind.Gguf, ModelKind.of("Qwen3-4B-Q4_K_M.gguf"))
+        assertEquals(ModelKind.Whisper, ModelKind.of("ggml-small.bin"))
+        assertEquals(ModelKind.LiteRt, ModelKind.of("gemma-3n-E4B.litertlm"))
     }
 
     @Test

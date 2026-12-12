@@ -21,6 +21,17 @@ java {
     }
 }
 
+
+// Native libraries built from source: llama.cpp (GGUF models) and whisper.cpp (dictation), pinned
+// to exact commits. Keep these in sync with app/src/main/cpp/CMakeLists.txt.
+val nativeSources = mapOf(
+    "llama" to ("https://github.com/ggml-org/llama.cpp.git" to "e43fe3ba5c48839c749b328a44ea35cd85ce93df"),
+    "whisper" to ("https://github.com/ggml-org/whisper.cpp.git" to "c331e9ca30b539cb5104150cabd654b6d6cd011c")
+)
+
+fun nativeSourceDir(name: String): File =
+    layout.buildDirectory.dir("native-src/$name-${nativeSources.getValue(name).second}").get().asFile
+
 android {
     if (useKeystoreProperties) {
         signingConfigs {
@@ -57,6 +68,20 @@ android {
         // are large, and every extra CPU type adds their native code again.
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+
+        // llama.cpp (GGUF models) and whisper.cpp (offline dictation). Always optimised: an
+        // unoptimised build is far too slow to run a language model, even for debugging.
+        externalNativeBuild {
+            cmake {
+                arguments += listOf(
+                    "-DCMAKE_BUILD_TYPE=Release",
+                    "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
+                    // Sources fetched once by fetchNativeSources, shared by every ABI and variant.
+                    "-DFETCHCONTENT_SOURCE_DIR_LLAMA=${nativeSourceDir("llama").absolutePath}",
+                    "-DFETCHCONTENT_SOURCE_DIR_WHISPER=${nativeSourceDir("whisper").absolutePath}"
+                )
+            }
         }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -100,6 +125,41 @@ android {
     androidResources {
         localeFilters += listOf("en", "ar")
     }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Native libraries are extracted on install so that ggml can list its CPU variants
+            // (libggml-cpu-*.so) and load the best one for the phone.
+            useLegacyPackaging = true
+        }
+    }
+}
+
+// sherpa-onnx (Apache-2.0) speaks with neural voices installed by the user (Piper / VITS, for
+// example an Arabic voice). It is published as an AAR on its GitHub releases only, so the pinned
+// file is downloaded once and checked against its SHA-256 before it is used. 1.13.8 is the last
+// release with espeak-ng, which Piper voices (Arabic among them) need to turn text into sounds.
+val sherpaOnnxVersion = "1.13.8"
+val sherpaOnnxSha256 = "633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96"
+val sherpaOnnxAar: File = run {
+    val file = rootProject.layout.projectDirectory.file(".gradle/deps/sherpa-onnx-$sherpaOnnxVersion.aar").asFile
+    fun sha256(f: File): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+    if (!file.exists() || sha256(file) != sherpaOnnxSha256) {
+        file.parentFile.mkdirs()
+        val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar"
+        val temp = File(file.parentFile, file.name + ".part")
+        java.net.URI(url).toURL().openStream().use { input -> temp.outputStream().use { input.copyTo(it) } }
+        check(sha256(temp) == sherpaOnnxSha256) { "sherpa-onnx AAR checksum mismatch" }
+        temp.renameTo(file)
+    }
+    file
 }
 
 dependencies {
@@ -124,6 +184,9 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
     // On-device OCR (Arabic + English) for selecting text inside pictures.
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    // Neural text-to-speech with an installed voice, and unpacking its .tar.bz2 / .zip archive.
+    implementation(files(sherpaOnnxAar))
+    implementation("org.apache.commons:commons-compress:1.27.1")
 
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:rules:1.7.0")
@@ -161,4 +224,27 @@ tasks.preBuild {
 
 tasks.clean {
     dependsOn(cleanStatic)
+}
+
+// Shallow fetch of each pinned commit, once; CMake then uses these instead of cloning per ABI.
+val fetchNativeSources = nativeSources.map { (name, source) ->
+    val (repository, commit) = source
+    val dir = nativeSourceDir(name)
+    tasks.register("fetch${name.replaceFirstChar { it.uppercase() }}Sources", Exec::class) {
+        inputs.property("commit", commit)
+        outputs.dir(dir)
+        onlyIf { !File(dir, ".fetched").exists() }
+        commandLine(
+            "sh", "-c",
+            "set -e; rm -rf \"$dir\"; mkdir -p \"$dir\"; cd \"$dir\"; git init -q; " +
+                "git remote add origin $repository; git fetch -q --depth 1 origin $commit; " +
+                "git checkout -q FETCH_HEAD; touch .fetched"
+        )
+    }
+}
+
+tasks.configureEach {
+    if (name.contains("CMake") || name.startsWith("externalNativeBuild")) {
+        dependsOn(fetchNativeSources)
+    }
 }

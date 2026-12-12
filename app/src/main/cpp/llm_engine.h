@@ -1,0 +1,60 @@
+#pragma once
+
+// A GGUF language model run with llama.cpp. Requests are independent questions; the key-value
+// cache is reused for the part of a prompt that matches the previous one (same page, same
+// instructions), which skips most of the prompt processing for follow-up questions.
+
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "chat.h"
+#include "llama.h"
+
+namespace pdfai {
+
+enum class LlmStatus { Ok = 0, NotLoaded = 1, PromptTooLong = 2, DecodeFailed = 3, Cancelled = 4 };
+
+enum class LoadStatus { Ok = 0, BadModel = 1, NoContext = 2 };
+
+struct GenerateOptions {
+    int max_tokens = 1024;
+    float temperature = 0.4f;
+    int top_k = 40;
+    float top_p = 0.95f;
+    float min_p = 0.05f;
+    float repeat_penalty = 1.1f;
+};
+
+class LlmEngine {
+public:
+    ~LlmEngine();
+
+    // Loads the model, replacing the current one. [progress] gets 0..1 and may return false to stop.
+    LoadStatus load(const std::string &path, int context_tokens, const std::function<bool(float)> &progress);
+
+    // Streams the answer as pieces that always end on a complete UTF-8 character. [on_text]
+    // returns false to stop.
+    LlmStatus generate(const std::string &user_prompt, const GenerateOptions &options,
+                       const std::function<bool(const std::string &)> &on_text);
+
+    void cancel() { cancel_.store(true); }
+    void unload();
+
+private:
+    std::string format(const std::string &user_prompt) const;
+    int decode(const llama_tokens &tokens, llama_pos start, bool last_logits);
+    void free_all();
+
+    std::mutex mutex_;
+    llama_model *model_ = nullptr;
+    llama_context *context_ = nullptr;
+    common_chat_templates_ptr templates_;
+    // Tokens currently held in the key-value cache (sequence 0).
+    llama_tokens cached_;
+    std::atomic<bool> cancel_{false};
+};
+
+}  // namespace pdfai

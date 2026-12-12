@@ -42,7 +42,40 @@ class TtsController(context: Context, private val onSpeakingChanged: (Boolean) -
         if (remaining == 0) onSpeakingChanged(false)
     }
 
+    private val appContext = context.applicationContext
+
+    /** Chunks queued on the installed neural voice, when it speaks this text. */
+    private val neuralListener = object : NeuralVoice.Listener {
+        override fun onStart(id: String) {}
+        override fun onDone(id: String) {
+            if (id.startsWith(NEURAL_PREFIX)) chunkFinished()
+        }
+    }
+
+    init {
+        NeuralVoice.listeners += neuralListener
+    }
+
     fun speak(text: String) {
+        val voice = NeuralVoice.voiceFor(appContext, text)
+        if (voice != null) {
+            stop()
+            Thread {
+                if (NeuralVoice.load(appContext, voice)) {
+                    val chunks = splitForSpeech(text, 400)
+                    synchronized(this) { remaining = chunks.size }
+                    onSpeakingChanged(chunks.isNotEmpty())
+                    chunks.forEachIndexed { i, chunk -> NeuralVoice.enqueue(chunk, "$NEURAL_PREFIX$i", 1f) }
+                } else {
+                    speakWithSystem(text)
+                }
+            }.start()
+            return
+        }
+        speakWithSystem(text)
+    }
+
+    private fun speakWithSystem(text: String) {
         if (!ready) {
             pending = text
             return
@@ -60,17 +93,21 @@ class TtsController(context: Context, private val onSpeakingChanged: (Boolean) -
     }
 
     fun stop() {
+        NeuralVoice.stop()
         tts.stop()
         synchronized(this) { remaining = 0 }
         onSpeakingChanged(false)
     }
 
     fun shutdown() {
+        NeuralVoice.listeners -= neuralListener
         tts.stop()
         tts.shutdown()
     }
 
     companion object {
+        private const val NEURAL_PREFIX = "tts-"
+
         /** Splits [text] at sentence or line ends into pieces of at most [maxLength] characters. */
         internal fun splitForSpeech(text: String, maxLength: Int): List<String> {
             val limit = maxLength.coerceAtLeast(200)

@@ -1,6 +1,24 @@
 package app.grapheneos.pdfviewer.library
 
+import android.net.Uri
 import android.text.format.Formatter
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import app.grapheneos.pdfviewer.search.DocHit
+import app.grapheneos.pdfviewer.study.DocKey
+import app.grapheneos.pdfviewer.study.Progress
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -12,18 +30,21 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +54,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.PictureAsPdf
@@ -42,17 +62,23 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -60,6 +86,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.grapheneos.pdfviewer.R
@@ -69,11 +96,17 @@ import app.grapheneos.pdfviewer.ui.GlassCard
 import app.grapheneos.pdfviewer.ui.GlassIconButton
 import app.grapheneos.pdfviewer.ui.GlassSegmented
 import app.grapheneos.pdfviewer.ui.glass
+import app.grapheneos.pdfviewer.ui.glassChrome
 import app.grapheneos.pdfviewer.ui.glassStyle
+import app.grapheneos.pdfviewer.ui.rememberBackdrop
 import java.text.DateFormat
 import java.util.Date
 
-private val PdfRed = Color(0xFFFF3B30)
+/** An entry of the library's ⋯ menu. */
+data class LibraryMenuItem(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+
+/** The floating top bar: square under the status bar, rounded where it meets the list. */
+private val ChromeShape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,7 +116,9 @@ fun LibraryScreen(
     onRequestAccess: () -> Unit,
     onOpenFile: (PdfFile) -> Unit,
     onPickFile: () -> Unit,
-    onOpenAi: () -> Unit
+    onOpenAi: () -> Unit,
+    onOpenAtPage: (uri: Uri, page: Int) -> Unit = { _, _ -> },
+    menuItems: List<LibraryMenuItem> = emptyList()
 ) {
     val files by viewModel.files.collectAsStateWithLifecycle()
     val totalCount by viewModel.totalCount.collectAsStateWithLifecycle()
@@ -91,83 +126,117 @@ fun LibraryScreen(
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val scanned by viewModel.scanned.collectAsStateWithLifecycle()
+    val hits by viewModel.contentHits.collectAsStateWithLifecycle()
+    val progress by viewModel.progress.collectAsStateWithLifecycle()
+    val indexing by viewModel.indexing.collectAsStateWithLifecycle()
+    // Search results inside PDFs open the library's copy of the file, which the app can read.
+    val shownHits = if (query.isBlank()) emptyList() else hits
 
-    GlassBackdrop {
-        Scaffold(containerColor = Color.Transparent) { innerPadding ->
+    val backdrop = rememberBackdrop()
+    val density = LocalDensity.current
+    var chromeHeight by remember { mutableStateOf(0.dp) }
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    GlassBackdrop(
+        backdrop = backdrop,
+        overlay = {
+            // Title, search and sort float as one glass bar; the files scroll under it, blurred.
             Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
+                    .fillMaxWidth()
+                    .onSizeChanged { chromeHeight = with(density) { it.height.toDp() } }
+                    .glassChrome(backdrop, ChromeShape)
+                    .statusBarsPadding()
+                    .padding(bottom = 12.dp)
             ) {
-                Header(
-                    hasAccess = hasAccess,
-                    onRefresh = viewModel::refresh,
-                    onOpenAi = onOpenAi,
-                    onPickFile = onPickFile
-                )
-
-                if (!hasAccess) {
-                    PermissionPrompt(onRequestAccess)
-                    return@Column
-                }
-
-                SearchField(
-                    query = query,
-                    onQueryChange = viewModel::setQuery,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-
-                GlassSegmented(
-                    options = listOf(
-                        LibrarySort.Recent to stringResource(R.string.library_sort_recent),
-                        LibrarySort.Name to stringResource(R.string.library_sort_name),
-                        LibrarySort.Size to stringResource(R.string.library_sort_size)
-                    ),
-                    selected = sort,
-                    onSelect = viewModel::setSort,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-
-                AnimatedContent(
-                    targetState = files.size,
-                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
-                    label = "count",
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 4.dp)
-                ) { count ->
-                    Text(
-                        text = pluralStringResource(R.plurals.library_file_count, count, count),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Header(onOpenAi = onOpenAi, onPickFile = onPickFile, menuItems = menuItems)
+                if (hasAccess) {
+                    SearchField(
+                        query = query,
+                        onQueryChange = viewModel::setQuery,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    )
+                    GlassSegmented(
+                        options = listOf(
+                            LibrarySort.Recent to stringResource(R.string.library_sort_recent),
+                            LibrarySort.Name to stringResource(R.string.library_sort_name),
+                            LibrarySort.Size to stringResource(R.string.library_sort_size)
+                        ),
+                        selected = sort,
+                        onSelect = viewModel::setSort,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
                     )
                 }
+            }
+        }
+    ) {
+        if (!hasAccess) {
+            PermissionPrompt(onRequestAccess, Modifier.padding(top = chromeHeight))
+            return@GlassBackdrop
+        }
 
-                Box(modifier = Modifier.fillMaxSize()) {
-                    val state = when {
-                        files.isNotEmpty() -> 0
-                        loading || !scanned -> 1
-                        totalCount > 0 -> 2
-                        else -> 3
+        // Pull down to rescan the phone for PDFs.
+        val refreshState = rememberPullToRefreshState()
+        val refreshing = loading && files.isNotEmpty()
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = viewModel::refresh,
+            state = refreshState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = refreshState,
+                    isRefreshing = refreshing,
+                    color = glassStyle().ink,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = chromeHeight)
+                )
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val state = when {
+                files.isNotEmpty() || shownHits.isNotEmpty() -> 0
+                loading || !scanned -> 1
+                totalCount > 0 -> 2
+                else -> 3
+            }
+            Crossfade(targetState = state, animationSpec = tween(250), label = "library") { shown ->
+                when (shown) {
+                    0 -> FileList(
+                        files = files,
+                        hits = shownHits,
+                        progress = progress,
+                        indexing = indexing,
+                        onOpenHit = { hit, page ->
+                            val uri = viewModel.fileForKey(hit.key)?.uri ?: hit.uri
+                            if (uri != null) onOpenAtPage(uri, page)
+                        },
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = chromeHeight + 10.dp,
+                            bottom = bottomInset + 32.dp
+                        ),
+                        onOpenFile = onOpenFile
+                    )
+                    1 -> Box(Modifier.fillMaxSize().padding(top = chromeHeight), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = glassStyle().ink)
                     }
-                    Crossfade(targetState = state, animationSpec = tween(250), label = "library") { shown ->
-                        when (shown) {
-                            0 -> FileList(files, onOpenFile)
-                            1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                            }
-                            2 -> EmptyState(
-                                title = stringResource(R.string.library_no_results, query.trim()),
-                                message = null
-                            )
-                            else -> EmptyState(
-                                title = stringResource(R.string.library_empty_title),
-                                message = stringResource(R.string.library_empty_message)
-                            )
-                        }
-                    }
+                    2 -> EmptyState(
+                        title = stringResource(R.string.library_no_results, query.trim()),
+                        message = null,
+                        topPadding = chromeHeight
+                    )
+                    else -> EmptyState(
+                        title = stringResource(R.string.library_empty_title),
+                        message = stringResource(R.string.library_empty_message),
+                        topPadding = chromeHeight
+                    )
                 }
             }
         }
@@ -177,18 +246,24 @@ fun LibraryScreen(
 /** iOS style large title with round glass buttons. */
 @Composable
 private fun Header(
-    hasAccess: Boolean,
-    onRefresh: () -> Unit,
     onOpenAi: () -> Unit,
-    onPickFile: () -> Unit
+    onPickFile: () -> Unit,
+    menuItems: List<LibraryMenuItem>
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
     ) {
+        Image(
+            painterResource(R.drawable.app_logo),
+            contentDescription = null,
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(11.dp))
+        )
         Text(
             stringResource(R.string.library_title),
             style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
@@ -197,13 +272,6 @@ private fun Header(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        if (hasAccess) {
-            GlassIconButton(
-                Icons.Default.Refresh,
-                contentDescription = stringResource(R.string.library_refresh),
-                onClick = onRefresh
-            )
-        }
         GlassIconButton(
             Icons.Outlined.AutoAwesome,
             contentDescription = stringResource(R.string.ai_button_description),
@@ -214,6 +282,33 @@ private fun Header(
             contentDescription = stringResource(R.string.action_open),
             onClick = onPickFile
         )
+        if (menuItems.isNotEmpty()) {
+            var open by remember { mutableStateOf(false) }
+            Box {
+                GlassIconButton(
+                    Icons.Default.MoreVert,
+                    contentDescription = stringResource(R.string.library_more),
+                    onClick = { open = true }
+                )
+                DropdownMenu(
+                    expanded = open,
+                    onDismissRequest = { open = false },
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = glassStyle().chromeSolid
+                ) {
+                    for (item in menuItems) {
+                        DropdownMenuItem(
+                            text = { Text(item.label) },
+                            leadingIcon = { Icon(item.icon, contentDescription = null, tint = glassStyle().ink) },
+                            onClick = {
+                                open = false
+                                item.onClick()
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -261,15 +356,61 @@ private fun SearchField(
 }
 
 @Composable
-private fun FileList(files: List<PdfFile>, onOpenFile: (PdfFile) -> Unit) {
+private fun FileList(
+    files: List<PdfFile>,
+    hits: List<DocHit>,
+    progress: Map<String, Progress>,
+    indexing: Pair<Int, Int>?,
+    onOpenHit: (DocHit, Int) -> Unit,
+    contentPadding: PaddingValues,
+    onOpenFile: (PdfFile) -> Unit
+) {
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        item(key = "count") {
+            AnimatedContent(
+                targetState = files.size,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
+                label = "count",
+                modifier = Modifier.padding(horizontal = 6.dp)
+            ) { count ->
+                val text = pluralStringResource(R.plurals.library_file_count, count, count) +
+                    (indexing?.let { (done, total) -> " · " + stringResource(R.string.library_indexing, done, total) } ?: "")
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (hits.isNotEmpty()) {
+            item(key = "hits-title") {
+                Text(
+                    stringResource(R.string.library_inside_files),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                )
+            }
+            items(hits, key = { "hit-" + it.key }) { hit ->
+                HitCard(hit, onOpenPage = { onOpenHit(hit, it) }, modifier = Modifier.animateItem())
+            }
+            if (files.isNotEmpty()) {
+                item(key = "files-title") {
+                    Text(
+                        stringResource(R.string.library_matching_names),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp)
+                    )
+                }
+            }
+        }
         items(files, key = { it.id }) { file ->
             FileRow(
                 file,
+                progress = progress[DocKey.of(file.name, file.sizeBytes)],
                 onClick = { onOpenFile(file) },
                 modifier = Modifier.animateItem(
                     fadeInSpec = tween(260),
@@ -282,12 +423,13 @@ private fun FileList(files: List<PdfFile>, onOpenFile: (PdfFile) -> Unit) {
 }
 
 @Composable
-private fun FileRow(file: PdfFile, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun FileRow(file: PdfFile, progress: Progress?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val size = Formatter.formatShortFileSize(context, file.sizeBytes)
     val date = DateFormat.getDateInstance(DateFormat.MEDIUM)
         .format(Date(file.modifiedSeconds * 1000))
 
+    val style = glassStyle()
     GlassCard(
         onClick = onClick,
         shape = RoundedCornerShape(22.dp),
@@ -295,19 +437,17 @@ private fun FileRow(file: PdfFile, onClick: () -> Unit, modifier: Modifier = Mod
         modifier = modifier.fillMaxWidth()
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            // A small clear-glass tile, the same for every file: no colour, just the ink icon.
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(46.dp)
-                    .background(
-                        Brush.linearGradient(listOf(PdfRed.copy(alpha = 0.22f), PdfRed.copy(alpha = 0.08f))),
-                        RoundedCornerShape(14.dp)
-                    )
+                    .glass(style, RoundedCornerShape(14.dp), elevation = 3.dp)
             ) {
                 Icon(
                     Icons.Outlined.PictureAsPdf,
                     contentDescription = null,
-                    tint = PdfRed
+                    tint = style.ink
                 )
             }
             Column(
@@ -335,6 +475,9 @@ private fun FileRow(file: PdfFile, onClick: () -> Unit, modifier: Modifier = Mod
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                if (progress != null && progress.pages > 0) {
+                    ReadingBar(progress, Modifier.padding(top = 6.dp))
+                }
             }
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -346,13 +489,19 @@ private fun FileRow(file: PdfFile, onClick: () -> Unit, modifier: Modifier = Mod
 }
 
 @Composable
-private fun EmptyState(title: String, message: String?) {
+private fun EmptyState(title: String, message: String?, topPadding: Dp) {
+    // A scrollable container so pull-to-refresh also works when the list is empty.
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item { EmptyStateContent(title, message, Modifier.fillParentMaxSize().padding(top = topPadding)) }
+    }
+}
+
+@Composable
+private fun EmptyStateContent(title: String, message: String?, modifier: Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp)
+        modifier = modifier.padding(32.dp)
     ) {
         Icon(
             Icons.Outlined.PictureAsPdf,
@@ -375,18 +524,18 @@ private fun EmptyState(title: String, message: String?) {
 }
 
 @Composable
-private fun PermissionPrompt(onRequestAccess: () -> Unit) {
+private fun PermissionPrompt(onRequestAccess: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .padding(32.dp)
     ) {
         Icon(
             Icons.Outlined.PictureAsPdf,
             contentDescription = null,
-            tint = PdfRed,
+            tint = glassStyle().ink,
             modifier = Modifier.size(64.dp)
         )
         Spacer(Modifier.height(16.dp))
@@ -408,5 +557,109 @@ private fun PermissionPrompt(onRequestAccess: () -> Unit) {
             onClick = onRequestAccess,
             prominent = true
         )
+    }
+}
+
+/** How far the lecture has been read: a thin ink bar and "page 12 of 40". */
+@Composable
+private fun ReadingBar(progress: Progress, modifier: Modifier = Modifier) {
+    val style = glassStyle()
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .weight(1f)
+                .height(4.dp)
+                .clip(RoundedCornerShape(50))
+                .background(style.ink.copy(alpha = 0.12f))
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(progress.fraction.coerceIn(0.02f, 1f))
+                    .clip(RoundedCornerShape(50))
+                    .background(style.ink.copy(alpha = 0.75f))
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (progress.page >= progress.pages) {
+                stringResource(R.string.library_progress_done)
+            } else {
+                stringResource(R.string.library_progress, progress.page, progress.pages)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** A lecture that contains the search words, with the pages where they appear. */
+@Composable
+private fun HitCard(hit: DocHit, onOpenPage: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val style = glassStyle()
+    GlassCard(
+        onClick = { onOpenPage(hit.pages.firstOrNull()?.page ?: 1) },
+        shape = RoundedCornerShape(22.dp),
+        contentPadding = PaddingValues(14.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Search, contentDescription = null, tint = style.ink, modifier = Modifier.size(18.dp))
+                Text(
+                    hit.name,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 8.dp)
+                )
+                Text(
+                    pluralStringResource(R.plurals.library_hit_pages, hit.matches, hit.matches),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            for (page in hit.pages) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenPage(page.page) }
+                        .padding(vertical = 4.dp, horizontal = 4.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.page_short, page.page),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = style.ink,
+                        modifier = Modifier
+                            .glass(style, RoundedCornerShape(8.dp), elevation = 1.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                    val highlight = style.ink.copy(alpha = 0.14f)
+                    Text(
+                        buildAnnotatedString {
+                            var at = 0
+                            for (range in page.ranges) {
+                                if (range.first < at || range.last >= page.snippet.length) continue
+                                append(page.snippet.substring(at, range.first))
+                                withStyle(SpanStyle(fontWeight = FontWeight.Bold, background = highlight)) {
+                                    append(page.snippet.substring(range.first, range.last + 1))
+                                }
+                                at = range.last + 1
+                            }
+                            append(page.snippet.substring(at))
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 8.dp)
+                    )
+                }
+            }
+        }
     }
 }

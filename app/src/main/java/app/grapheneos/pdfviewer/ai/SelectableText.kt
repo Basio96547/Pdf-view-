@@ -35,6 +35,8 @@ fun SelectableText(
                 customSelectionActionModeCallback = object : ActionMode.Callback {
                     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                         SelectionAction.entries.forEachIndexed { index, action ->
+                            // Marking text only makes sense on the document page.
+                            if (action.readerOnly) return@forEachIndexed
                             // Low order values put the assistant actions first in the menu.
                             menu.add(Menu.NONE, MENU_BASE + index, index, action.labelRes)
                         }

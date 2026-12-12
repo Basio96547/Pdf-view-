@@ -54,12 +54,47 @@ npm test
   (`viewer/js/paper.js`). Choose *Paper*, *Warm paper (night)* or *Original (white)* from the viewer menu
   under *Reading mode*; the choice is remembered.
 - **On-device AI assistant** (`app/src/main/java/app/grapheneos/pdfviewer/ai`): install a LiteRT-LM model
-  (`.litertlm`, for example Gemma 3n) from the phone's storage and use it offline to explain, simplify or
+  (`.litertlm`, for example Gemma 3n) or a GGUF model run with llama.cpp (`.gguf`, for example Qwen3) from
+  the phone's storage and use it offline to summarize, explain, simplify or
   translate (Arabic ↔ English) the page, a selection or the whole document, build mind maps, generate
   multiple-choice quizzes and flashcards reviewed with spaced repetition (FSRS), and describe pictures and
   charts (multimodal models). Long documents are condensed piece by piece to fit the model. Pages and
-  answers can be read aloud (TTS) and questions dictated (STT, on-device recognizer on Android 12+).
+  answers can be read aloud (TTS) and questions dictated: with an installed Whisper model (ggml `.bin`,
+  run with whisper.cpp) or the phone's recognizer (on-device on Android 12+). Long-pressing text shows a
+  glass menu with Summarize, Explain, Read aloud, Simplify and Translate first.
+- **Native code** (`app/src/main/cpp`): Gradle fetches llama.cpp and whisper.cpp at pinned commits and
+  CMake builds them as shared libraries around one ggml, following llama.cpp's Android example. On arm64
+  ggml ships one CPU library per ARM generation (dot product, FP16, i8mm, SVE2, SME, with KleidiAI
+  kernels) and loads the fastest one the phone supports at run time. `llm_engine.cpp` keeps the model's
+  cache between questions (only the new part of a prompt is processed), stores it in 8 bits when flash
+  attention is available, uses the model's own chat template, and runs on the phone's fast cores.
+  The JNI glue is `llm_jni.cpp` and `whisper_bridge.cpp`.
+- **Full screen and margins**: tapping the page hides the toolbar and the system bars; *Trim white margins*
+  under *Reading mode* crops empty page edges so the content fills the screen (`viewer/js/trim.js`).
 - **Text inside pictures (OCR)**: *Select text in pictures (OCR)* in the viewer menu runs Tesseract
   (Arabic + English, bundled `tessdata_fast` files, Apache-2.0) on the page and lays the recognized lines
   over it as invisible text, so it can be selected, copied, explained or translated like normal PDF text.
+- **Study tools** (`study/`, `search/`, `viewer/js/annotations.js`):
+  - Highlights and notes from the selection menu, and handwriting with the S Pen (pen, highlighter,
+    eraser; a finger still scrolls, the pen's button erases). They are stored per document in PDF units,
+    so they stay in place at any zoom. *My notes* lists them by page and shares them as Markdown.
+  - Questions about the whole lecture are answered from the best matching pages (BM25) and cite them;
+    the cited pages open with one tap.
+  - Search inside every PDF from the library search bar (SQLite FTS4 with Arabic normalization). Newer
+    Android versions index the library in the background; elsewhere a lecture is indexed when first read.
+  - Listen mode reads the lecture aloud page after page with the screen off, marks the sentence being
+    read and offers speeds from 0.75× to 2×.
+  - The reader opens where you stopped; the library shows how far each lecture has been read.
+  - A quiz question answered wrongly becomes a flashcard. Daily review reminder, a home screen widget
+    with the cards due, export to Anki and a JSON backup / restore of cards, notes and progress.
+- **Installable neural voice**: reading aloud and listen mode can use a Piper / VITS voice installed
+  from the phone's storage (a sherpa-onnx voice archive, `.tar.bz2` or `.zip`), run fully offline with
+  [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 1.13.8 (Apache-2.0, the last release with espeak-ng).
+  Saudi Arabic voices: `vits-piper-ar_JO-SA_miro_V2-high.tar.bz2`, `vits-piper-ar_JO-SA_miro-high.tar.bz2`
+  and `vits-piper-ar_JO-SA_dii-high.tar.bz2` from its
+  [tts-models release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models). The voice reads
+  text in its own language; other text keeps the phone's voice. When a language model is loaded,
+  it adds tashkeel (diacritics) to Arabic sentences before the voice reads them, which fixes most
+  mispronunciations; the result is used only if its letters match the original. This can be turned off.
+- **App icon**: made from the project logo, with a monochrome version for themed icons.
 - **APK builds**: the `Build APK` workflow uploads an installable debug APK as a workflow artifact.

@@ -3,6 +3,8 @@ package app.grapheneos.pdfviewer.viewModel
 import android.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -38,6 +40,25 @@ class PageContentBridge {
             withTimeoutOrNull(DOCUMENT_TIMEOUT_MILLIS) { deferred.await() }.orEmpty()
         } finally {
             texts.remove(id)
+        }
+    }
+
+    /** Text of each page from [from] to the end (index 0 is page [from]); empty when unavailable. */
+    suspend fun requestPagesText(from: Int, runScript: (String) -> Unit): List<String> {
+        val id = nextId.getAndIncrement()
+        val deferred = CompletableDeferred<String>()
+        texts[id] = deferred
+        runScript("requestPagesText($id, $from)")
+        val raw = try {
+            withTimeoutOrNull(DOCUMENT_TIMEOUT_MILLIS) { deferred.await() }.orEmpty()
+        } finally {
+            texts.remove(id)
+        }
+        return try {
+            val array = JSONArray(raw)
+            List(array.length()) { array.optString(it) }
+        } catch (_: JSONException) {
+            emptyList()
         }
     }
 

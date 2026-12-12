@@ -1,39 +1,46 @@
 package app.grapheneos.pdfviewer.outline
 
-import androidx.compose.foundation.lazy.items
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
@@ -43,7 +50,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.grapheneos.pdfviewer.R
 import app.grapheneos.pdfviewer.TestTags
-import app.grapheneos.pdfviewer.ui.darkTopAppBarColors
+import app.grapheneos.pdfviewer.ui.GlassBackdrop
+import app.grapheneos.pdfviewer.ui.glass
+import app.grapheneos.pdfviewer.ui.glassChrome
+import app.grapheneos.pdfviewer.ui.glassStyle
+import app.grapheneos.pdfviewer.ui.rememberBackdrop
 import app.grapheneos.pdfviewer.viewModel.PdfViewModel
 import kotlinx.serialization.Serializable
 
@@ -81,8 +92,14 @@ fun OutlineScreen(
         if (!navController.popBackStack()) onDismiss()
     }
 
-    Scaffold(
-        topBar = {
+    val backdrop = rememberBackdrop()
+    val density = LocalDensity.current
+    var barHeight by remember { mutableStateOf(0.dp) }
+
+    GlassBackdrop(
+        backdrop = backdrop,
+        overlay = {
+            // The bar is glass over the chapters, which scroll under it blurred.
             TopAppBar(
                 title = {
                     Column {
@@ -101,18 +118,18 @@ fun OutlineScreen(
                         )
                     }
                 },
-                colors = darkTopAppBarColors()
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                modifier = Modifier
+                    .onSizeChanged { barHeight = with(density) { it.height.toDp() } }
+                    .glassChrome(backdrop, BarShape)
             )
-        },
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) { paddingValues ->
-        Box(modifier = Modifier.padding(paddingValues).fillMaxSize()) {
+        }
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             when (val status = outlineStatus) {
                 is PdfViewModel.OutlineStatus.Loaded -> {
                     if (status.outline.isEmpty()) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().padding(top = barHeight), contentAlignment = Alignment.Center) {
                             Text(stringResource(R.string.outline_not_available))
                         }
                     } else {
@@ -142,6 +159,7 @@ fun OutlineScreen(
                                 }
                                 OutlineLevelList(
                                     nodes = items,
+                                    topPadding = barHeight,
                                     onItemClick = { onPageSelected(it.pageNumber) },
                                     onChildrenClick = {
                                         navController.navigate(OutlineLevel(it.id))
@@ -152,12 +170,12 @@ fun OutlineScreen(
                     }
                 }
                 is PdfViewModel.OutlineStatus.NoOutline -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().padding(top = barHeight), contentAlignment = Alignment.Center) {
                         Text(stringResource(R.string.outline_not_available))
                     }
                 }
                 else -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().padding(top = barHeight), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
                 }
@@ -166,20 +184,26 @@ fun OutlineScreen(
     }
 }
 
+private val BarShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+
 @Composable
 private fun OutlineLevelList(
     nodes: List<OutlineNode>,
+    topPadding: Dp,
     onItemClick: (OutlineNode) -> Unit,
     onChildrenClick: (OutlineNode) -> Unit
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 10.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         items(nodes, key = { it.id }) { node ->
             OutlineItem(
                 node = node,
                 onItemClick = { onItemClick(node) },
                 onChildrenClick = { onChildrenClick(node) }
             )
-            HorizontalDivider()
         }
     }
 }
@@ -190,11 +214,13 @@ private fun OutlineItem(
     onItemClick: () -> Unit,
     onChildrenClick: () -> Unit
 ) {
+    val shape = RoundedCornerShape(20.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .glass(glassStyle(), shape, elevation = 8.dp)
             .clickable(onClick = onItemClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(TestTags.OUTLINE_ITEM),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -207,7 +233,8 @@ private fun OutlineItem(
             )
             Text(
                 text = node.pageNumber.toString(),
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (node.children.isNotEmpty()) {

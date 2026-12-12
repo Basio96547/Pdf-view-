@@ -6,9 +6,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.grapheneos.pdfviewer.R
 import app.grapheneos.pdfviewer.ocr.OcrEngine
-import com.google.ai.edge.litertlm.Content
-import com.google.ai.edge.litertlm.Contents
+import app.grapheneos.pdfviewer.search.PageRetriever
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 /** What the user can ask the assistant to do. */
 enum class AiTask(@StringRes val titleRes: Int) {
     Explain(R.string.ai_tool_explain),
+    Summarize(R.string.ai_action_summarize),
     Translate(R.string.ai_tool_translate),
     MindMap(R.string.ai_tool_mindmap),
     Quiz(R.string.ai_tool_quiz),
@@ -31,7 +32,11 @@ enum class AiTask(@StringRes val titleRes: Int) {
 }
 
 /** What a text selection can be sent to, in the order the selection menu shows them. */
-enum class SelectionAction(@StringRes val labelRes: Int) {
+enum class SelectionAction(@StringRes val labelRes: Int, val readerOnly: Boolean = false) {
+    /** Marks the selection on the page; handled by the reader, not the assistant. */
+    Highlight(R.string.ai_action_highlight, readerOnly = true),
+    /** Marks the selection and opens a note for it; handled by the reader. */
+    Note(R.string.ai_action_note, readerOnly = true),
     Summarize(R.string.ai_action_summarize),
     Explain(R.string.ai_action_explain),
     ReadAloud(R.string.ai_action_read),
@@ -44,13 +49,23 @@ class PageAccess(
     val pageText: suspend () -> String,
     val documentText: suspend () -> String,
     /** JPEG of the page as shown, with its longest side at most the given size. */
-    val pageImage: suspend (maxSide: Int) -> ByteArray?
+    val pageImage: suspend (maxSide: Int) -> ByteArray?,
+    /** Text of every page, for questions about the whole lecture with page citations. */
+    val pagesText: (suspend () -> List<String>)? = null,
+    /** Opens a page of the document (from a citation). */
+    val jumpToPage: ((Int) -> Unit)? = null
 )
 
 sealed interface AiOutput {
     data object Idle : AiOutput
     data class Working(@StringRes val titleRes: Int, val text: String) : AiOutput
-    data class Answer(@StringRes val titleRes: Int, val text: String, val note: String? = null) : AiOutput
+    data class Answer(
+        @StringRes val titleRes: Int,
+        val text: String,
+        val note: String? = null,
+        /** Pages the answer cites, which can be opened. */
+        val pages: List<Int> = emptyList()
+    ) : AiOutput
     data class MindMapResult(val root: MindNode) : AiOutput
     data class QuizResult(val quiz: Quiz, val savedCards: Int) : AiOutput
     data class Failure(val message: String) : AiOutput
@@ -61,6 +76,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     private val deck = DeckStore(application)
 
     val engineState: StateFlow<EngineState> = AiEngine.state
+    val loadProgress: StateFlow<Float?> = AiEngine.loadProgress
 
     private val _models = MutableStateFlow(ModelStore.list(app))
     val models: StateFlow<List<InstalledModel>> = _models.asStateFlow()
@@ -85,6 +101,38 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     private val _listening = MutableStateFlow(false)
     val listening: StateFlow<Boolean> = _listening.asStateFlow()
 
+    /** True while a Whisper model turns the recorded speech into text. */
+    private val _transcribing = MutableStateFlow(false)
+    val transcribing: StateFlow<Boolean> = _transcribing.asStateFlow()
+
+    /** Installed Whisper model used for dictation instead of the phone's recognizer. */
+    private val _speechModel = MutableStateFlow(ModelStore.speechModel(app))
+    val speechModel: StateFlow<InstalledModel?> = _speechModel.asStateFlow()
+
+    /** Installed neural voice that reads aloud (for example an Arabic Piper voice), if any. */
+    private val _voice = MutableStateFlow(VoiceStore.installed(app))
+    val voice: StateFlow<InstalledVoice?> = _voice.asStateFlow()
+
+    /** Whether the language model adds tashkeel before the voice reads Arabic text. */
+    private val _autoTashkeel = MutableStateFlow(Diacritizer.isEnabled(app))
+    val autoTashkeel: StateFlow<Boolean> = _autoTashkeel.asStateFlow()
+    fun setAutoTashkeel(enabled: Boolean) {
+        Diacritizer.setEnabled(app, enabled)
+        _autoTashkeel.value = enabled
+    }
+
+    fun deleteVoice() {
+        tts.stop()
+        VoiceStore.delete(app)
+        _voice.value = null
+    }
+
+    /** Says a short sentence with the installed voice, to hear how it sounds. */
+    fun previewVoice() {
+        val v = _voice.value ?: return
+        tts.speak(app.getString(if (v.isArabic) R.string.ai_voice_sample_ar else R.string.ai_voice_sample_en))
+    }
+
     val askText = MutableStateFlow("")
 
     /** When true, explain / translate / mind map / quiz / questions use the whole document. */
@@ -106,6 +154,16 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
             onListeningChanged = { _listening.value = it }
         )
     }
+    private val whisper by lazy {
+        WhisperDictation(
+            context = app,
+            scope = viewModelScope,
+            onTranscribing = { _transcribing.value = it },
+            onResult = { askText.value = it },
+            onError = { _notice.value = app.getString(R.string.ai_stt_failed) },
+            onListeningChanged = { _listening.value = it }
+        )
+    }
 
     init {
         refreshDeck()
@@ -117,11 +175,32 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         if (installJob?.isActive == true) return
         installJob = viewModelScope.launch {
             _installProgress.value = -1f
+            val (name, _) = VoiceStore.describe(app, uri)
+            if (VoiceStore.isVoiceArchive(name.lowercase())) {
+                val result = VoiceStore.install(app, uri) { read, total ->
+                    _installProgress.value = if (total > 0) (read.toFloat() / total).coerceAtMost(1f) else -1f
+                }
+                _installProgress.value = null
+                _notice.value = when (result) {
+                    is VoiceInstallResult.Success -> {
+                        _voice.value = result.voice
+                        app.getString(R.string.ai_install_voice_done)
+                    }
+                    VoiceInstallResult.NotAVoice -> app.getString(R.string.ai_install_voice_bad)
+                    VoiceInstallResult.NoSpace -> app.getString(R.string.ai_install_no_space)
+                    VoiceInstallResult.Failed -> app.getString(R.string.ai_install_failed)
+                }
+                return@launch
+            }
             val result = ModelStore.install(app, uri) { copied, total ->
                 _installProgress.value = if (total > 0) copied.toFloat() / total else -1f
             }
             _installProgress.value = null
             when (result) {
+                is InstallResult.Success if result.model.kind == ModelKind.Whisper -> {
+                    _speechModel.value = ModelStore.speechModel(app)
+                    _notice.value = app.getString(R.string.ai_install_speech_done)
+                }
                 is InstallResult.Success -> {
                     _models.value = ModelStore.list(app)
                     ModelStore.setActive(app, result.model)
@@ -150,6 +229,13 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { AiEngine.unload() }
     }
 
+    fun deleteSpeechModel() {
+        whisper.cancel()
+        WhisperBridge.release()
+        _speechModel.value?.let { ModelStore.delete(it) }
+        _speechModel.value = ModelStore.speechModel(app)
+    }
+
     fun deleteModel(model: InstalledModel) {
         viewModelScope.launch {
             if ((AiEngine.state.value as? EngineState.Ready)?.modelName == model.name) {
@@ -174,6 +260,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         val clean = text.trim()
         if (clean.isEmpty()) return
         when (action) {
+            SelectionAction.Highlight, SelectionAction.Note -> Unit
             SelectionAction.ReadAloud -> tts.speak(clean)
             SelectionAction.Summarize -> run(AiTask.SummarizeSelection, access, clean)
             SelectionAction.Explain -> run(AiTask.ExplainSelection, access, clean)
@@ -229,10 +316,15 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
             AiTask.SimplifySelection -> answer(task, AiPrompts.simplify(input))
             AiTask.TranslateSelection -> answer(task, AiPrompts.translate(input))
             AiTask.Ask -> {
-                val pageText = sourceText(task, access)
-                answer(task, AiPrompts.ask(input, pageText))
+                val pagesText = access?.pagesText
+                if (wholeDocument.value && pagesText != null) {
+                    askWholeLecture(input, pagesText)
+                } else {
+                    val pageText = sourceText(task, access)
+                    answer(task, AiPrompts.ask(input, pageText))
+                }
             }
-            AiTask.Explain, AiTask.Translate, AiTask.MindMap, AiTask.Quiz -> {
+            AiTask.Explain, AiTask.Summarize, AiTask.Translate, AiTask.MindMap, AiTask.Quiz -> {
                 val text = sourceText(task, access)
                 if (text.isBlank()) {
                     _output.value = AiOutput.Failure(app.getString(R.string.ai_error_no_text))
@@ -240,6 +332,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 when (task) {
                     AiTask.Explain -> answer(task, AiPrompts.explain(text))
+                    AiTask.Summarize -> answer(task, AiPrompts.summarize(text))
                     AiTask.Translate -> answer(task, AiPrompts.translate(text))
                     AiTask.MindMap -> mindMap(text)
                     else -> quiz(text)
@@ -255,8 +348,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                     _output.value = AiOutput.Failure(app.getString(R.string.ai_error_no_page))
                     return
                 }
-                val contents = Contents.of(Content.ImageBytes(image), Content.Text(AiPrompts.describeVisuals()))
-                answer(task, contents)
+                answer(task, Prompt(AiPrompts.describeVisuals(), image))
             }
             AiTask.ExtractText -> {
                 val image = access?.pageImage(OCR_IMAGE_SIDE)
@@ -287,7 +379,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
             val notes = StringBuilder()
             parts.forEachIndexed { index, part ->
                 _output.value = AiOutput.Working(task.titleRes, "${index + 1} / ${parts.size}")
-                notes.append(collect(Contents.of(AiPrompts.notes(part, index + 1, parts.size)))).append("\n\n")
+                notes.append(collect(Prompt(AiPrompts.notes(part, index + 1, parts.size)))).append("\n\n")
             }
             text = notes.toString().trim()
             rounds++
@@ -295,13 +387,13 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         return text
     }
 
-    private suspend fun collect(contents: Contents): String {
+    private suspend fun collect(contents: Prompt): String {
         val builder = StringBuilder()
         AiEngine.generate(contents).collect { builder.append(it) }
         return AiPrompts.cleanAnswer(builder.toString())
     }
 
-    private suspend fun stream(contents: Contents, task: AiTask): String {
+    private suspend fun stream(contents: Prompt, task: AiTask): String {
         val builder = StringBuilder()
         AiEngine.generate(contents).collect { chunk ->
             builder.append(chunk)
@@ -310,15 +402,33 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         return AiPrompts.cleanAnswer(builder.toString())
     }
 
-    private suspend fun answer(task: AiTask, prompt: String) = answer(task, Contents.of(prompt))
+    private suspend fun answer(task: AiTask, prompt: String) = answer(task, Prompt(prompt))
 
-    private suspend fun answer(task: AiTask, contents: Contents) {
+    private suspend fun answer(task: AiTask, contents: Prompt) {
         val text = stream(contents, task)
         _output.value = AiOutput.Answer(task.titleRes, text)
     }
 
+    /** Answers from the pages that match the question best, citing them. */
+    private suspend fun askWholeLecture(question: String, pagesText: suspend () -> List<String>) {
+        _output.value = AiOutput.Working(AiTask.Ask.titleRes, app.getString(R.string.ai_reading_lecture))
+        val pages = pagesText()
+        if (pages.all { it.isBlank() }) {
+            _output.value = AiOutput.Failure(app.getString(R.string.ai_error_no_text))
+            return
+        }
+        val excerpts = PageRetriever.excerpts(pages, question, AiPrompts.MAX_CONTEXT_CHARS + 1_500)
+        val text = stream(Prompt(AiPrompts.askCited(question, excerpts)), AiTask.Ask)
+        val cited = PageRetriever.citedPages(text, pages.size)
+        _output.value = AiOutput.Answer(
+            AiTask.Ask.titleRes,
+            text,
+            pages = cited.ifEmpty { excerpts.map { it.page }.take(4) }
+        )
+    }
+
     private suspend fun mindMap(text: String) {
-        val raw = stream(Contents.of(AiPrompts.mindMap(text)), AiTask.MindMap)
+        val raw = stream(Prompt(AiPrompts.mindMap(text)), AiTask.MindMap)
         val root = AiPrompts.parseMindMap(raw)
         _output.value = if (root != null) {
             AiOutput.MindMapResult(root)
@@ -328,7 +438,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun quiz(text: String) {
-        val raw = stream(Contents.of(AiPrompts.quiz(text)), AiTask.Quiz)
+        val raw = stream(Prompt(AiPrompts.quiz(text)), AiTask.Quiz)
         val quiz = AiPrompts.parseQuiz(raw)
         if (quiz == null) {
             _output.value = AiOutput.Answer(AiTask.Quiz.titleRes, raw, app.getString(R.string.ai_error_parse))
@@ -346,6 +456,11 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     val sttAvailable: Boolean get() = stt.isAvailable
 
     fun startDictation(languageTag: String) {
+        val speech = _speechModel.value
+        if (speech != null && speech.file.exists()) {
+            whisper.start(speech.file, languageTag)
+            return
+        }
         if (!stt.isAvailable) {
             _notice.value = app.getString(R.string.ai_stt_unavailable)
             return
@@ -353,7 +468,9 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         stt.start(languageTag)
     }
 
-    fun stopDictation() = stt.stop()
+    fun stopDictation() {
+        if (whisper.isActive) whisper.stop() else stt.stop()
+    }
 
     fun notify(message: String) { _notice.value = message }
 
@@ -363,6 +480,20 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshDeck() {
         _dueCards.value = deck.dueCards(System.currentTimeMillis())
+    }
+
+    /** A quiz question answered wrongly becomes a flashcard, so it comes back in the review. */
+    fun saveMistake(question: Mcq) {
+        val front = buildString {
+            append(question.question.trim())
+            question.options.forEachIndexed { i, option -> append("\n").append('A' + i).append(". ").append(option.trim()) }
+        }
+        val right = question.options.getOrNull(question.answer)?.let { "${'A' + question.answer}. ${it.trim()}" }.orEmpty()
+        val back = listOf(right, question.explanation.trim()).filter { it.isNotEmpty() }.joinToString("\n\n")
+        viewModelScope.launch(Dispatchers.IO) {
+            deck.add(listOf(CardDraft(front, back)), tag = "mistake")
+            refreshDeck()
+        }
     }
 
     fun rate(card: Flashcard, rating: Rating) {
@@ -385,5 +516,9 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         if (_speaking.value) tts.stop()
         tts.shutdown()
         stt.stop()
+        if (_speechModel.value != null) {
+            whisper.cancel()
+            WhisperBridge.release()
+        }
     }
 }

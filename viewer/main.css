@@ -11,7 +11,9 @@ html.reading-paper #content {
 #container .ocrLayer {
     grid-row-start: 1;
     grid-column-start: 1;
-    position: relative;
+    /* Absolute like the text layer, so the same alignment applies when the page is wider than
+       the screen. */
+    position: absolute;
     z-index: 1;
     overflow: clip;
     line-height: 1;
@@ -39,4 +41,50 @@ html.reading-paper #content {
 
 .ocrLayer br::selection {
     background: transparent;
+}
+
+/* The user's highlights: under the text layer so text stays selectable, blended like a marker. */
+#container .marksLayer {
+    grid-row-start: 1;
+    grid-column-start: 1;
+    position: absolute;
+    z-index: 0;
+    overflow: clip;
+    pointer-events: none;
+    mix-blend-mode: multiply;
+}
+
+#container .marksLayer[hidden],
+#container .inkLayer[hidden] {
+    display: none;
+}
+
+.marksLayer > .mark {
+    position: absolute;
+    border-radius: 2px;
+}
+
+/* A small corner tab shows that a highlight has a note. */
+.marksLayer > .mark.noted {
+    box-shadow: inset 3px 0 0 rgba(28, 28, 30, 0.55);
+}
+
+/* Handwriting with the S Pen. Only takes touches while writing is turned on. */
+#container .inkLayer {
+    grid-row-start: 1;
+    grid-column-start: 1;
+    position: absolute;
+    z-index: 2;
+    pointer-events: none;
+}
+
+#container .inkLayer.active {
+    pointer-events: auto;
+    touch-action: none;
+}
+
+/* The sentence being read aloud. */
+.textLayer span.spoken {
+    background: rgba(255, 214, 10, 0.38);
+    border-radius: 3px;
 }

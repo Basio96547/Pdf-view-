@@ -24,7 +24,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,28 +41,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +77,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -131,19 +140,36 @@ import app.grapheneos.pdfviewer.ai.AiPanel
 import app.grapheneos.pdfviewer.ai.AiPrompts
 import app.grapheneos.pdfviewer.ai.AiViewModel
 import app.grapheneos.pdfviewer.ai.AiWebView
+import app.grapheneos.pdfviewer.ai.CardDraft
+import app.grapheneos.pdfviewer.ai.DeckStore
+import app.grapheneos.pdfviewer.ai.GlassSelectionMenu
 import app.grapheneos.pdfviewer.ai.PageAccess
 import app.grapheneos.pdfviewer.ai.SelectionAction
+import app.grapheneos.pdfviewer.ai.SelectionMenuState
 import app.grapheneos.pdfviewer.ai.decodeJsString
 import app.grapheneos.pdfviewer.ocr.OcrEngine
 import app.grapheneos.pdfviewer.outline.OutlineScreen
 import app.grapheneos.pdfviewer.properties.DocumentProperty
-import app.grapheneos.pdfviewer.ui.darkTopAppBarColors
+import app.grapheneos.pdfviewer.search.SearchIndex
+import app.grapheneos.pdfviewer.study.Highlight
+import app.grapheneos.pdfviewer.study.HighlightColor
+import app.grapheneos.pdfviewer.study.HighlightDialog
+import app.grapheneos.pdfviewer.study.InkBar
+import app.grapheneos.pdfviewer.study.ListenBar
+import app.grapheneos.pdfviewer.study.ListenPlayer
+import app.grapheneos.pdfviewer.study.NotesScreen
+import app.grapheneos.pdfviewer.ui.GlassAlertDialog
+import app.grapheneos.pdfviewer.ui.glassTopAppBarColors
+import app.grapheneos.pdfviewer.ui.readerGlassBar
 import app.grapheneos.pdfviewer.viewModel.PdfViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
@@ -265,6 +291,7 @@ fun PdfViewerScreen(
     val showPasswordDialog by viewModel.showPasswordDialog.collectAsStateWithLifecycle()
     val pageIndicator by viewModel.pageIndicator.collectAsStateWithLifecycle()
     val readingMode by viewModel.readingMode.collectAsStateWithLifecycle()
+    val trimMargins by viewModel.trimMargins.collectAsStateWithLifecycle()
     var showPageIndicator by remember { mutableStateOf(false) }
 
     val isToolbarVisible by viewModel.toolbarVisible.collectAsStateWithLifecycle()
@@ -280,6 +307,13 @@ fun PdfViewerScreen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     val aiViewModel = androidx.lifecycle.viewmodel.compose.viewModel<AiViewModel>()
     var showAi by rememberSaveable { mutableStateOf(false) }
+    val docNotes by viewModel.notes.notes.collectAsStateWithLifecycle()
+    val ink by viewModel.ink.collectAsStateWithLifecycle()
+    val listen by ListenPlayer.state.collectAsStateWithLifecycle()
+    var editingHighlight by remember { mutableStateOf<Highlight?>(null) }
+    var showNotes by rememberSaveable { mutableStateOf(false) }
+    val runScript: (String) -> Unit = { js -> webView?.let { wv -> wv.post { wv.evaluateJavascript(js, null) } } }
+    val currentRunScript by rememberUpdatedState(runScript)
     val pageAccess = remember(webView) {
         PageAccess(
             pageText = {
@@ -296,13 +330,32 @@ fun PdfViewerScreen(
                 viewModel.pageContent.requestImage(maxSide) { js ->
                     webView?.post { webView?.evaluateJavascript(js, null) }
                 }
+            },
+            pagesText = { viewModel.allPagesText { js -> currentRunScript(js) } },
+            jumpToPage = { target ->
+                showAi = false
+                jumpToPage(viewModel, webView, target)
             }
         )
     }
     val onSelectionAction: (SelectionAction) -> Unit = { action ->
-        webView?.evaluateJavascript("getSelectedText()") { value ->
-            aiViewModel.onSelection(action, decodeJsString(value), pageAccess)
-            if (action != SelectionAction.ReadAloud) showAi = true
+        if (action == SelectionAction.Highlight || action == SelectionAction.Note) {
+            // Mark the selection on the page; a note opens its editor at once.
+            webView?.evaluateJavascript("highlightSelection()") { value ->
+                val found = parseSelectionHighlight(decodeJsString(value))
+                if (found != null && viewModel.docInfo != null) {
+                    val created = viewModel.notes.addHighlight(found.first, found.second, found.third, HighlightColor.Yellow)
+                    webView?.evaluateJavascript("refreshMarks()", null)
+                    if (action == SelectionAction.Note) editingHighlight = created
+                } else {
+                    viewModel.postSnackbar(R.string.highlight_failed)
+                }
+            }
+        } else {
+            webView?.evaluateJavascript("getSelectedText()") { value ->
+                aiViewModel.onSelection(action, decodeJsString(value), pageAccess)
+                if (action != SelectionAction.ReadAloud) showAi = true
+            }
         }
     }
     val currentSelectionAction by rememberUpdatedState(onSelectionAction)
@@ -372,28 +425,36 @@ fun PdfViewerScreen(
             .isAppearanceLightStatusBars = false
     }
 
+    // Full screen: hiding the toolbar also hides the status and navigation bars. A swipe from the
+    // edge shows them briefly; a tap on the page brings everything back.
     LaunchedEffect(isToolbarVisible) {
         val controller = WindowCompat.getInsetsController(activity.window, view)
         if (isToolbarVisible) {
-            controller.show(WindowInsetsCompat.Type.statusBars())
+            controller.show(WindowInsetsCompat.Type.systemBars())
         } else {
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.statusBars())
+            controller.hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
+    // Hidden bars report no insets, so in full screen the page only keeps clear of a camera cutout.
     val systemInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val insetLeftPx = systemInsets.getLeft(density, layoutDirection).toFloat()
     val insetRightPx = systemInsets.getRight(density, layoutDirection).toFloat()
     val insetBottomPx = systemInsets.getBottom(density).toFloat()
+    val insetTopPx = if (isToolbarVisible) toolbarHeightPx else systemInsets.getTop(density).toFloat()
     SideEffect {
         viewModel.insetLeft = insetLeftPx
         viewModel.insetRight = insetRightPx
         viewModel.insetBottom = insetBottomPx
-        if (isToolbarVisible) {
-            viewModel.insetTop = toolbarHeightPx
-        }
+        viewModel.insetTop = insetTopPx
+    }
+    // Apply new margins to the page in place, without re-rendering. The short delay lets the bar
+    // animation settle so the page moves once.
+    LaunchedEffect(insetLeftPx, insetTopPx, insetRightPx, insetBottomPx, webView) {
+        delay(60L)
+        webView?.evaluateJavascript("if (globalThis.updateInsets) updateInsets()", null)
     }
 
     LaunchedEffect(outlineStatus) {
@@ -420,9 +481,18 @@ fun PdfViewerScreen(
         GestureHelper.attach(context, wv, object : GestureHelper.GestureListener {
             override fun onTapUp(): Boolean {
                 if (viewModel.uri.value == null) return false
-                wv.evaluateJavascript("isTextSelected()") { selection ->
-                    if (!selection.toBoolean()) {
-                        viewModel.setToolbarVisible(!viewModel.toolbarVisible.value)
+                // While writing, pen dots are strokes, not taps.
+                if (viewModel.ink.value.enabled) return true
+                wv.evaluateJavascript("takeMarkTap()") { tapped ->
+                    val highlight = decodeJsString(tapped).takeIf { it.isNotEmpty() }?.let(viewModel.notes::highlight)
+                    if (highlight != null) {
+                        editingHighlight = highlight
+                    } else {
+                        wv.evaluateJavascript("isTextSelected()") { selection ->
+                            if (!selection.toBoolean()) {
+                                viewModel.setToolbarVisible(!viewModel.toolbarVisible.value)
+                            }
+                        }
                     }
                 }
                 return true
@@ -433,6 +503,8 @@ fun PdfViewerScreen(
                 velocityX: Float, velocityY: Float
             ): Boolean {
                 if (e1 == null) return false
+                // A fast pen stroke is writing, not a swipe to the next page.
+                if (viewModel.ink.value.enabled && e2.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) return false
 
                 val deltaX = e2.x - e1.x
                 val deltaY = e2.y - e1.y
@@ -478,6 +550,7 @@ fun PdfViewerScreen(
         result.data?.data?.let { newUri ->
             viewModel.setUri(newUri)
             viewModel.resetDocumentState()
+            viewModel.identifyDocument()
             viewModel.setToolbarVisible(true)
             loadPdf(viewModel, webView)
         }
@@ -513,6 +586,44 @@ fun PdfViewerScreen(
     LaunchedEffect(readingMode, webView, documentLoaded) {
         if (documentLoaded) {
             webView?.evaluateJavascript("setReadingMode('${readingMode.jsName}')", null)
+        }
+    }
+
+    LaunchedEffect(trimMargins, webView, documentLoaded) {
+        if (documentLoaded) {
+            webView?.evaluateJavascript("setTrimMargins($trimMargins)", null)
+        }
+    }
+
+    LaunchedEffect(ink, webView, documentLoaded) {
+        if (documentLoaded) {
+            webView?.evaluateJavascript(
+                "setInkMode({enabled: ${ink.enabled}, tool: '${ink.tool}', color: '${ink.color}'})", null
+            )
+        }
+    }
+
+    // Listen mode: follow the page being read and mark the sentence on it.
+    LaunchedEffect(listen.page, listen.sentence, listen.active, documentLoaded) {
+        val info = viewModel.docInfo
+        if (!documentLoaded || !listen.active || info == null || listen.key != info.key) return@LaunchedEffect
+        if (listen.page != viewModel.page.value) {
+            jumpToPage(viewModel, webView, listen.page)
+            delay(400L)
+        }
+        if (listen.sentence.isNotEmpty()) {
+            webView?.evaluateJavascript("markSpoken(${org.json.JSONObject.quote(listen.sentence)})", null)
+        }
+    }
+
+    // Read the lecture's text for search across all PDFs (older Android cannot do it in the library).
+    LaunchedEffect(documentLoaded, numPages) {
+        val info = viewModel.docInfo ?: return@LaunchedEffect
+        if (!documentLoaded || numPages <= 0) return@LaunchedEffect
+        val known = withContext(Dispatchers.IO) { SearchIndex.get(appContext).isIndexed(info.key) }
+        if (!known) {
+            delay(4_000L)
+            viewModel.allPagesText(runScript)
         }
     }
 
@@ -625,6 +736,20 @@ fun PdfViewerScreen(
                 onReadingMode = { showReadingMode = true },
                 onOcr = onOcr,
                 onAi = { showAi = true },
+                inkEnabled = ink.enabled,
+                onDraw = { viewModel.setInk(ink.copy(enabled = !ink.enabled)) },
+                onNotes = { showNotes = true },
+                onListen = {
+                    val info = viewModel.docInfo
+                    if (listen.active && listen.key == info?.key) {
+                        ListenPlayer.stop(context)
+                    } else {
+                        ListenPlayer.start(context, info?.key.orEmpty(), displayName, page) {
+                            viewModel.allPagesText(runScript)
+                        }
+                    }
+                },
+                listening = listen.active && listen.key == viewModel.docInfo?.key,
                 onOutline = { showOutline = true },
                 onShare = { shareDocument(context, viewModel) },
                 onSaveAs = {
@@ -646,6 +771,58 @@ fun PdfViewerScreen(
                         toolbarHeightPx = coordinates.size.height.toFloat()
                     }
             )
+        }
+
+        // Glass menu for text selected on the page (replaces the system floating toolbar).
+        val aiWebView = webView as? AiWebView
+        val selectionMenu by remember(aiWebView) {
+            aiWebView?.selectionMenu ?: MutableStateFlow<SelectionMenuState?>(null)
+        }.collectAsStateWithLifecycle()
+        GlassSelectionMenu(
+            state = selectionMenu,
+            topInsetPx = if (isToolbarVisible) toolbarHeightPx else 0f,
+            onItem = { item -> aiWebView?.onSelectionMenuItem(item) },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+        ) {
+            AnimatedVisibility(
+                visible = listen.active && listen.key == viewModel.docInfo?.key,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 }
+            ) {
+                ListenBar(
+                    state = listen,
+                    onToggle = ListenPlayer::toggle,
+                    onPrevious = ListenPlayer::previousPage,
+                    onNext = ListenPlayer::nextPage,
+                    onRate = ListenPlayer::setRate,
+                    onStop = { ListenPlayer.stop(context) },
+                    modifier = Modifier.widthIn(max = 460.dp)
+                )
+            }
+            AnimatedVisibility(
+                visible = ink.enabled && documentLoaded,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 }
+            ) {
+                InkBar(
+                    tool = ink.tool,
+                    color = ink.color,
+                    onTool = { viewModel.setInk(ink.copy(tool = it)) },
+                    onColor = { viewModel.setInk(ink.copy(color = it)) },
+                    onUndo = { webView?.evaluateJavascript("undoInk()", null) },
+                    onClearPage = { webView?.evaluateJavascript("clearInk()", null) },
+                    onDone = { viewModel.setInk(ink.copy(enabled = false)) }
+                )
+            }
         }
 
         SnackbarHost(
@@ -716,9 +893,60 @@ fun PdfViewerScreen(
         )
     }
 
+    editingHighlight?.let { highlight ->
+        val cardAdded = stringResource(R.string.highlight_card_added)
+        HighlightDialog(
+            highlight = highlight,
+            onSave = { note, color ->
+                viewModel.notes.editHighlight(highlight.id, note = note, color = color)
+                webView?.evaluateJavascript("refreshMarks()", null)
+                editingHighlight = null
+            },
+            onDelete = {
+                viewModel.notes.deleteHighlight(highlight.id)
+                webView?.evaluateJavascript("refreshMarks()", null)
+                editingHighlight = null
+            },
+            onMakeCard = { note ->
+                viewModel.notes.editHighlight(highlight.id, note = note)
+                val back = note.ifBlank { context.getString(R.string.highlight_card_source, displayName, highlight.page) }
+                ocrScope.launch(Dispatchers.IO) {
+                    DeckStore(appContext).add(listOf(CardDraft(highlight.text, back)))
+                    aiViewModel.refreshDeck()
+                    viewModel.postSnackbar(cardAdded)
+                }
+                editingHighlight = null
+            },
+            onDismiss = { editingHighlight = null }
+        )
+    }
+
+    if (showNotes) {
+        NotesScreen(
+            notes = docNotes,
+            onOpenPage = { target ->
+                showNotes = false
+                jumpToPage(viewModel, webView, target)
+            },
+            onEdit = { editingHighlight = it },
+            onShare = {
+                val text = viewModel.notes.markdown(displayName) { context.getString(R.string.page_short, it) }
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, displayName)
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                context.startActivity(Intent.createChooser(send, context.getString(R.string.notes_share)))
+            },
+            onDismiss = { showNotes = false }
+        )
+    }
+
     if (showReadingMode) {
         ReadingModeDialog(
             selected = readingMode,
+            trimMargins = trimMargins,
+            onTrimMarginsChange = viewModel::setTrimMargins,
             onSelect = { mode ->
                 showReadingMode = false
                 viewModel.setReadingMode(mode)
@@ -754,6 +982,24 @@ fun PdfViewerScreen(
             },
             onCancel = { viewModel.dismissPasswordPrompt() }
         )
+    }
+}
+
+/** The page, text and rectangles of the selection the viewer just marked, from its JSON. */
+private fun parseSelectionHighlight(value: String): Triple<Int, String, List<List<Float>>>? {
+    if (value.isEmpty()) return null
+    return try {
+        val o = org.json.JSONObject(value)
+        val rects = o.getJSONArray("rects")
+        val list = (0 until rects.length()).map { i ->
+            val r = rects.getJSONArray(i)
+            (0 until r.length()).map { r.getDouble(it).toFloat() }
+        }.filter { it.size == 4 }
+        val text = o.optString("text").trim()
+        val page = o.getInt("page")
+        if (list.isEmpty() || page < 1) null else Triple(page, text, list)
+    } catch (_: org.json.JSONException) {
+        null
     }
 }
 
@@ -939,6 +1185,11 @@ private fun PdfTopAppBar(
     onReadingMode: () -> Unit,
     onOcr: () -> Unit,
     onAi: () -> Unit,
+    inkEnabled: Boolean,
+    onDraw: () -> Unit,
+    onNotes: () -> Unit,
+    onListen: () -> Unit,
+    listening: Boolean,
     onOutline: () -> Unit,
     onShare: () -> Unit,
     onSaveAs: () -> Unit,
@@ -949,8 +1200,8 @@ private fun PdfTopAppBar(
 ) {
     TopAppBar(
         title = { Text(title, maxLines = 1) },
-        modifier = modifier,
-        colors = darkTopAppBarColors(),
+        modifier = modifier.readerGlassBar(),
+        colors = glassTopAppBarColors(),
         actions = {
             if (documentLoaded && hasPages) {
                 IconButton(onClick = onPrevious, enabled = enabled && page > 1) {
@@ -963,6 +1214,15 @@ private fun PdfTopAppBar(
                     Icon(
                         painterResource(R.drawable.ic_navigate_next_24dp),
                         contentDescription = stringResource(R.string.action_next)
+                    )
+                }
+            }
+
+            if (documentLoaded) {
+                IconButton(onClick = onDraw) {
+                    Icon(
+                        if (inkEnabled) Icons.Filled.Draw else Icons.Outlined.Draw,
+                        contentDescription = stringResource(R.string.ink_toggle)
                     )
                 }
             }
@@ -1060,6 +1320,18 @@ private fun PdfTopAppBar(
                         onZoomOut = onZoomOut,
                         onCustomZoom = { onMenuToggle(false); onCustomZoom() },
                         enabled = enabled
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.notes_title)) },
+                        onClick = { onMenuToggle(false); onNotes() },
+                        enabled = enabled,
+                        leadingIcon = { Icon(Icons.Outlined.EditNote, contentDescription = null) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (listening) R.string.listen_stop else R.string.listen_start)) },
+                        onClick = { onMenuToggle(false); onListen() },
+                        enabled = enabled && hasPages,
+                        leadingIcon = { Icon(Icons.Outlined.Headphones, contentDescription = null) }
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_reading_mode)) },
@@ -1272,7 +1544,7 @@ private fun CustomZoomDialog(
         focusRequester.requestFocus()
     }
 
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(
@@ -1353,7 +1625,7 @@ private fun JumpToPageDialog(
         focusRequester.requestFocus()
     }
 
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(
@@ -1430,7 +1702,7 @@ private fun DocumentPropertiesDialog(
     properties: Map<DocumentProperty, String>?,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = onDismiss) {
@@ -1473,10 +1745,12 @@ private fun DocumentPropertiesDialog(
 @Composable
 private fun ReadingModeDialog(
     selected: ReadingMode,
+    trimMargins: Boolean,
+    onTrimMarginsChange: (Boolean) -> Unit,
     onSelect: (ReadingMode) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = onDismiss) {
@@ -1506,6 +1780,31 @@ private fun ReadingModeDialog(
                         )
                     }
                 }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = trimMargins,
+                            onValueChange = onTrimMarginsChange,
+                            role = Role.Switch
+                        )
+                        .padding(vertical = 4.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.trim_margins),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            stringResource(R.string.trim_margins_summary),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = trimMargins, onCheckedChange = null)
+                }
             }
         }
     )
@@ -1533,7 +1832,7 @@ private fun PasswordPromptDialog(
         focusRequester.requestFocus()
     }
 
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = {},
         properties = DialogProperties(
             dismissOnBackPress = false,

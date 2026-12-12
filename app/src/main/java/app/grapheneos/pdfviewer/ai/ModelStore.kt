@@ -10,10 +10,25 @@ import java.io.File
 import java.io.IOException
 import kotlin.coroutines.coroutineContext
 
+/** What an installed model file is for, by its extension. */
+enum class ModelKind(val extension: String) {
+    /** LiteRT-LM package, for example Gemma 3n (text and images). */
+    LiteRt(".litertlm"),
+    /** GGUF language model run with llama.cpp, for example Qwen3. */
+    Gguf(".gguf"),
+    /** Whisper speech recognition model in ggml format, for example ggml-small.bin. */
+    Whisper(".bin");
+
+    companion object {
+        fun of(name: String): ModelKind? = entries.firstOrNull { name.endsWith(it.extension, ignoreCase = true) }
+    }
+}
+
 /** A model file installed in the app's private storage. */
 data class InstalledModel(val file: File) {
     val name: String get() = file.name
     val sizeBytes: Long get() = file.length()
+    val kind: ModelKind get() = ModelKind.of(file.name) ?: ModelKind.LiteRt
 }
 
 sealed class InstallResult {
@@ -24,8 +39,9 @@ sealed class InstallResult {
 }
 
 /**
- * Keeps on-device model files (LiteRT-LM `.litertlm` packages) in app-private storage. Models are
- * copied from a file the user picked from the phone's storage, so nothing is downloaded.
+ * Keeps on-device model files in app-private storage: language models (LiteRT-LM `.litertlm` or
+ * GGUF `.gguf`) and a Whisper speech model (`.bin`). Models are copied from a file the user picked
+ * from the phone's storage, so nothing is downloaded.
  */
 object ModelStore {
     const val MODEL_EXTENSION = ".litertlm"
@@ -36,10 +52,17 @@ object ModelStore {
     fun directory(context: Context): File =
         File(context.filesDir, "models").also { it.mkdirs() }
 
+    /** Installed language models. */
     fun list(context: Context): List<InstalledModel> =
         directory(context).listFiles { file ->
-            file.isFile && file.name.endsWith(MODEL_EXTENSION)
+            val kind = ModelKind.of(file.name)
+            file.isFile && (kind == ModelKind.LiteRt || kind == ModelKind.Gguf)
         }?.sortedBy { it.name.lowercase() }?.map { InstalledModel(it) } ?: emptyList()
+
+    /** The installed Whisper model used for dictation, if any. */
+    fun speechModel(context: Context): InstalledModel? =
+        directory(context).listFiles { file -> file.isFile && ModelKind.of(file.name) == ModelKind.Whisper }
+            ?.maxByOrNull { it.lastModified() }?.let { InstalledModel(it) }
 
     fun activeModel(context: Context): InstalledModel? {
         val models = list(context)
@@ -55,9 +78,8 @@ object ModelStore {
 
     fun delete(model: InstalledModel): Boolean = model.file.delete()
 
-    /** Whether [name] looks like a LiteRT-LM model package. */
-    internal fun isModelFileName(name: String): Boolean =
-        name.endsWith(MODEL_EXTENSION, ignoreCase = true)
+    /** Whether [name] looks like a model file the app can use. */
+    internal fun isModelFileName(name: String): Boolean = ModelKind.of(name) != null
 
     /** Strips any path and unsafe characters from a user supplied file name. */
     internal fun safeFileName(name: String): String {
@@ -115,6 +137,8 @@ object ModelStore {
                 }
             } ?: return@withContext InstallResult.Failed
             if (target.exists()) target.delete()
+            // Only one speech model is kept.
+            if (ModelKind.of(name) == ModelKind.Whisper) speechModel(context)?.file?.delete()
             if (!partial.renameTo(target)) return@withContext InstallResult.Failed
             InstallResult.Success(InstalledModel(target))
         } catch (e: IOException) {

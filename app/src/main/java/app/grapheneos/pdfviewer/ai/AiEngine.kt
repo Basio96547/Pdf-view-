@@ -2,6 +2,7 @@ package app.grapheneos.pdfviewer.ai
 
 import android.content.Context
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Contents
@@ -23,6 +24,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** A request to the model: text, optionally with a page image for models that read images. */
+class Prompt(val text: String, val image: ByteArray? = null)
+
 sealed interface EngineState {
     data object Unloaded : EngineState
     data object Loading : EngineState
@@ -31,15 +35,22 @@ sealed interface EngineState {
 }
 
 /**
- * Process-wide wrapper around a single LiteRT-LM [Engine]. Only one model is loaded at a time
- * because on-device models take gigabytes of memory.
+ * Process-wide wrapper around the loaded model: a LiteRT-LM [Engine], or a GGUF model run by
+ * llama.cpp ([LlamaBridge]). Only one model is loaded at a time because on-device models take
+ * gigabytes of memory.
  */
 object AiEngine {
     private val mutex = Mutex()
     private var engine: Engine? = null
+    private var llamaLoaded = false
 
     private val _state = MutableStateFlow<EngineState>(EngineState.Unloaded)
     val state: StateFlow<EngineState> = _state.asStateFlow()
+
+    private val _loadProgress = MutableStateFlow<Float?>(null)
+
+    /** How much of a GGUF model has loaded (0 to 1), or null when unknown or not loading. */
+    val loadProgress: StateFlow<Float?> = _loadProgress.asStateFlow()
 
     val isReady: Boolean get() = _state.value is EngineState.Ready
     val supportsImages: Boolean get() = (_state.value as? EngineState.Ready)?.supportsImages == true
@@ -50,6 +61,18 @@ object AiEngine {
             _state.value = EngineState.Loading
             withContext(Dispatchers.IO) {
                 closeEngine()
+                if (model.kind == ModelKind.Gguf) {
+                    _loadProgress.value = 0f
+                    val error = LlamaBridge.load(appContext, model.file.path) { _loadProgress.value = it }
+                    _loadProgress.value = null
+                    if (error == null) {
+                        llamaLoaded = true
+                        _state.value = EngineState.Ready(model.name, supportsImages = false)
+                    } else {
+                        _state.value = EngineState.Error(error)
+                    }
+                    return@withContext
+                }
                 val cacheDir = appContext.cacheDir.path
                 try {
                     // Multimodal models (for example Gemma 3n) can read images; fall back to
@@ -106,12 +129,26 @@ object AiEngine {
     private fun closeEngine() {
         engine?.let { runCatching { it.close() } }
         engine = null
+        if (llamaLoaded) {
+            LlamaBridge.unload()
+            llamaLoaded = false
+        }
     }
 
-    /** Streams the model's answer to [contents] as text chunks. One request runs at a time. */
-    fun generate(contents: Contents, temperature: Double = 0.4): Flow<String> = flow {
+    /** Streams the model's answer to [prompt] as text chunks. One request runs at a time. */
+    fun generate(prompt: Prompt, temperature: Double = 0.4): Flow<String> = flow {
         mutex.withLock {
+            if (llamaLoaded) {
+                LlamaBridge.generate(prompt.text, temperature.toFloat()).collect { emit(it) }
+                return@withLock
+            }
             val active = engine ?: throw IllegalStateException("No model is loaded")
+            val image = prompt.image
+            val contents = if (image != null) {
+                Contents.of(Content.ImageBytes(image), Content.Text(prompt.text))
+            } else {
+                Contents.of(prompt.text)
+            }
             val config = ConversationConfig(
                 samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature)
             )

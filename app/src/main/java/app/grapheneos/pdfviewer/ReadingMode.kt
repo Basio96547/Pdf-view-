@@ -22,6 +22,7 @@ enum class ReadingMode(val jsName: String, @StringRes val labelRes: Int) {
 object ReadingPrefs {
     private const val FILE = "reader_prefs"
     private const val KEY_READING_MODE = "reading_mode"
+    private const val KEY_TRIM_MARGINS = "trim_margins"
 
     fun load(context: Context): ReadingMode {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -32,6 +33,16 @@ object ReadingPrefs {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_READING_MODE, mode.jsName)
+            .apply()
+    }
+
+    fun loadTrimMargins(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_TRIM_MARGINS, false)
+
+    fun saveTrimMargins(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_TRIM_MARGINS, enabled)
             .apply()
     }
 }

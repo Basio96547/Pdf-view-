@@ -21,8 +21,27 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
         viewModel.parseOutlineString(outline)
     }
 
+    /** The page to show; a remembered page beyond the end of the document falls back to page 1. */
     @JavascriptInterface
-    fun getPage(): Int = viewModel.page.value
+    fun getPage(): Int {
+        val page = viewModel.page.value
+        val pages = viewModel.numPages.value
+        return if (pages > 0 && page > pages) 1 else page.coerceAtLeast(1)
+    }
+
+    /** Highlights of [page] as JSON (see Annotations.kt). */
+    @JavascriptInterface
+    fun getMarks(page: Int): String = viewModel.notes.marksJson(page)
+
+    /** Handwriting of [page] as JSON. */
+    @JavascriptInterface
+    fun getInk(page: Int): String = viewModel.notes.inkJson(page)
+
+    /** Saves the handwriting of [page] after the user wrote or erased. */
+    @JavascriptInterface
+    fun setInk(page: Int, strokes: String) {
+        viewModel.notes.setInkJson(page, strokes)
+    }
 
     @JavascriptInterface
     fun getZoomRatio(): Float = viewModel.zoomRatio.value
@@ -109,6 +128,9 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
 
     @JavascriptInterface
     fun getReadingMode(): String = viewModel.readingMode.value.jsName
+
+    @JavascriptInterface
+    fun getTrimMargins(): Boolean = viewModel.trimMargins.value
 
     @JavascriptInterface
     fun getPassword(): String = viewModel.encryptedDocumentPassword

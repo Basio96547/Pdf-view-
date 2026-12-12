@@ -15,6 +15,11 @@ import app.grapheneos.pdfviewer.outline.OutlineNode
 import app.grapheneos.pdfviewer.properties.DEFAULT_VALUE
 import app.grapheneos.pdfviewer.properties.DocumentPropertiesRetriever
 import app.grapheneos.pdfviewer.properties.DocumentProperty
+import app.grapheneos.pdfviewer.search.SearchIndex
+import app.grapheneos.pdfviewer.study.DocInfo
+import app.grapheneos.pdfviewer.study.DocKey
+import app.grapheneos.pdfviewer.study.NotesController
+import app.grapheneos.pdfviewer.study.ReadingProgress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -198,7 +204,70 @@ class PdfViewModel(
         ReadingPrefs.save(getApplication(), mode)
     }
 
+    /** Whether wide white page margins are trimmed so the content fills the screen. */
+    private val _trimMargins = MutableStateFlow(ReadingPrefs.loadTrimMargins(application))
+    val trimMargins: StateFlow<Boolean> = _trimMargins.asStateFlow()
+    fun setTrimMargins(enabled: Boolean) {
+        _trimMargins.value = enabled
+        ReadingPrefs.saveTrimMargins(getApplication(), enabled)
+    }
+
     val pageContent = PageContentBridge()
+
+    /** Highlights, notes and handwriting of the open document. */
+    val notes = NotesController(application)
+
+    /** Name, size and key of the open document, or null when the provider does not say. */
+    @Volatile var docInfo: DocInfo? = null
+        private set
+
+    /**
+     * Finds out which document is open, loads its notes and moves to [startPage], or else to the
+     * page where the user stopped last time. Call before the document is loaded.
+     */
+    fun identifyDocument(startPage: Int? = null) {
+        val current = uri.value
+        val info = current?.let { DocKey.info(getApplication(), it) }
+        docInfo = info
+        notes.open(info)
+        pagesTextCache = null
+        val resume = startPage ?: info?.let { ReadingProgress.get(getApplication(), it.key)?.page }
+        if (resume != null && resume > 1) setPage(resume)
+    }
+
+    /** Text of every page, read once per document (for questions about the whole lecture). */
+    @Volatile private var pagesTextCache: List<String>? = null
+
+    suspend fun allPagesText(runScript: (String) -> Unit): List<String> {
+        pagesTextCache?.let { return it }
+        val texts = pageContent.requestPagesText(1, runScript)
+        if (texts.isNotEmpty()) {
+            pagesTextCache = texts
+            docInfo?.let { info ->
+                withContext(Dispatchers.IO) { SearchIndex.get(getApplication()).indexDocument(info, uri.value, texts) }
+            }
+        }
+        return texts
+    }
+
+    /** S Pen writing: whether it is on, and the tool and colour in use. */
+    data class InkSettings(val enabled: Boolean = false, val tool: String = "pen", val color: String = "black")
+
+    private val _ink = MutableStateFlow(InkSettings())
+    val ink: StateFlow<InkSettings> = _ink.asStateFlow()
+    fun setInk(value: InkSettings) { _ink.value = value }
+
+    init {
+        // Remember the page so the document opens where the user stopped.
+        viewModelScope.launch {
+            combine(page, numPages) { p, n -> p to n }.collect { (p, n) ->
+                val info = docInfo
+                if (info != null && n > 0 && p in 1..n) {
+                    withContext(Dispatchers.IO) { ReadingProgress.save(getApplication(), info.key, p, n) }
+                }
+            }
+        }
+    }
 
     private val _zoomRatio = MutableStateFlow(0f)
     val zoomRatio: StateFlow<Float> = _zoomRatio.asStateFlow()
@@ -306,6 +375,8 @@ class PdfViewModel(
     }
 
     fun resetDocumentState() {
+        // Forget the old document first, so its remembered page is not overwritten with page 1.
+        docInfo = null
         setPage(1)
         _numPages.value = 0
         _zoomRatio.value = 0f

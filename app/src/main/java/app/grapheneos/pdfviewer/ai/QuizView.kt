@@ -28,7 +28,12 @@ private val WrongColor = Color(0xFFC8372D)
 
 /** Multiple-choice questions the user answers one by one, with feedback and explanations. */
 @Composable
-fun QuizView(quiz: Quiz, savedCards: Int, modifier: Modifier = Modifier) {
+fun QuizView(
+    quiz: Quiz,
+    savedCards: Int,
+    modifier: Modifier = Modifier,
+    onWrongAnswer: (Mcq) -> Unit = {}
+) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (savedCards > 0) {
             Text(
@@ -41,13 +46,13 @@ fun QuizView(quiz: Quiz, savedCards: Int, modifier: Modifier = Modifier) {
             Text(stringResource(R.string.ai_quiz_questions), style = MaterialTheme.typography.titleMedium)
         }
         quiz.mcq.forEachIndexed { index, question ->
-            QuestionCard(index, question)
+            QuestionCard(index, question, onWrongAnswer)
         }
     }
 }
 
 @Composable
-private fun QuestionCard(index: Int, question: Mcq) {
+private fun QuestionCard(index: Int, question: Mcq, onWrongAnswer: (Mcq) -> Unit) {
     var selected by rememberSaveable(question.question) { mutableStateOf(-1) }
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -70,7 +75,10 @@ private fun QuestionCard(index: Int, question: Mcq) {
                     border = BorderStroke(if (answered && color != MaterialTheme.colorScheme.outlineVariant) 2.dp else 1.dp, color),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = !answered) { selected = optionIndex }
+                        .clickable(enabled = !answered) {
+                            selected = optionIndex
+                            if (optionIndex != question.answer) onWrongAnswer(question)
+                        }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -89,6 +97,13 @@ private fun QuestionCard(index: Int, question: Mcq) {
                 )
                 if (question.explanation.isNotBlank()) {
                     Text(question.explanation, style = MaterialTheme.typography.bodySmall)
+                }
+                if (!correct) {
+                    Text(
+                        stringResource(R.string.ai_quiz_mistake_saved),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

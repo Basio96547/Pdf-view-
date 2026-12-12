@@ -10,15 +10,20 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-/** iOS system blue, light and dark variants. */
-val IosBlue = Color(0xFF007AFF)
-val IosBlueDark = Color(0xFF0A84FF)
+/**
+ * Monochrome "ink": the glass UI has no accent colour, controls take the colour of the text, like
+ * iOS 26 liquid glass in its clear style.
+ */
+val InkLight = Color(0xFF1C1C1E)
+val InkDark = Color(0xFFF5F5F7)
 
 private val LightColors = lightColorScheme(
-    primary = IosBlue,
+    primary = InkLight,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD9E9FF),
-    onPrimaryContainer = Color(0xFF002A5C),
+    primaryContainer = Color.White.copy(alpha = 0.8f),
+    onPrimaryContainer = InkLight,
+    secondary = Color(0xFF6E6E73),
+    tertiary = Color(0xFF6E6E73),
     secondaryContainer = Color.White.copy(alpha = 0.7f),
     onSecondaryContainer = Color(0xFF1C1C1E),
     background = Color(0xFFF7F1E3),
@@ -34,10 +39,12 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = IosBlueDark,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF0B3A73),
-    onPrimaryContainer = Color(0xFFD9E9FF),
+    primary = InkDark,
+    onPrimary = Color(0xFF1C1C1E),
+    primaryContainer = Color.White.copy(alpha = 0.2f),
+    onPrimaryContainer = Color.White,
+    secondary = Color(0xFFAEAEB2),
+    tertiary = Color(0xFFAEAEB2),
     secondaryContainer = Color.White.copy(alpha = 0.14f),
     onSecondaryContainer = Color.White,
     background = Color(0xFF0D1018),
@@ -67,5 +74,16 @@ fun darkTopAppBarColors(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
     containerColor = Color(0xFF1C1C1E).copy(alpha = 0.82f),
     titleContentColor = Color.White,
     actionIconContentColor = Color.White.copy(alpha = 0.9f),
+    navigationIconContentColor = Color.White
+)
+
+/** Reader bar colours on top of [readerGlassBar], which draws the glass itself. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun glassTopAppBarColors(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
+    containerColor = Color.Transparent,
+    scrolledContainerColor = Color.Transparent,
+    titleContentColor = Color.White,
+    actionIconContentColor = Color.White.copy(alpha = 0.92f),
     navigationIconContentColor = Color.White
 )

@@ -1,0 +1,189 @@
+package app.grapheneos.pdfviewer.search
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.net.Uri
+import app.grapheneos.pdfviewer.study.DocInfo
+
+/** One page that matches a search, with a piece of its text around the match. */
+data class PageHit(val page: Int, val snippet: String, val ranges: List<IntRange>)
+
+/** A document that matches a search: its best pages first. */
+data class DocHit(
+    val key: String,
+    val name: String,
+    val uri: Uri?,
+    val pageCount: Int,
+    /** Number of pages that match, which can be more than [pages] holds. */
+    val matches: Int,
+    val pages: List<PageHit>
+)
+
+/**
+ * Full text index of the lectures, so a word can be found in every PDF at once. Pages are stored
+ * normalized (see [TextNormalizer]) in an FTS4 table; the original text is kept beside them for
+ * showing where the word appears.
+ */
+class SearchIndex private constructor(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, "search.db", null, VERSION) {
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE docs (key TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL, " +
+                "uri TEXT, pages INTEGER NOT NULL, indexed INTEGER NOT NULL)"
+        )
+        // Text is normalized before it is stored, so the plain tokenizer is enough for Arabic.
+        db.execSQL("CREATE VIRTUAL TABLE pages USING fts4(key, page, body, raw, notindexed=key, notindexed=page, notindexed=raw)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL("DROP TABLE IF EXISTS docs")
+        db.execSQL("DROP TABLE IF EXISTS pages")
+        onCreate(db)
+    }
+
+    /** Whether [key] is already in the index (with or without text). */
+    fun isIndexed(key: String): Boolean =
+        readableDatabase.rawQuery("SELECT 1 FROM docs WHERE key = ?", arrayOf(key)).use { it.moveToFirst() }
+
+    /** Keys of every indexed document. */
+    fun indexedKeys(): Set<String> =
+        readableDatabase.rawQuery("SELECT key FROM docs", null).use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+
+    /**
+     * Stores the text of every page of a document, replacing what was there. [texts] may be empty
+     * (a scanned lecture): the document is then remembered so it is not read again.
+     */
+    fun indexDocument(info: DocInfo, uri: Uri?, texts: List<String>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("pages", "key = ?", arrayOf(info.key))
+            for ((index, text) in texts.withIndex()) {
+                val trimmed = text.trim()
+                if (trimmed.isEmpty()) continue
+                db.insert("pages", null, ContentValues().apply {
+                    put("key", info.key)
+                    put("page", index + 1)
+                    put("body", indexBody(trimmed))
+                    put("raw", trimmed)
+                })
+            }
+            db.insertWithOnConflict("docs", null, ContentValues().apply {
+                put("key", info.key)
+                put("name", info.name)
+                put("size", info.size)
+                put("uri", uri?.toString())
+                put("pages", texts.size)
+                put("indexed", System.currentTimeMillis())
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Removes documents that are no longer on the device. */
+    fun retain(keys: Set<String>) {
+        val gone = indexedKeys() - keys
+        if (gone.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (key in gone) {
+                db.delete("pages", "key = ?", arrayOf(key))
+                db.delete("docs", "key = ?", arrayOf(key))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * Finds pages that contain every word of [query] (words match their beginning, so "cardi"
+     * finds "cardiac"). Documents with more matching pages come first.
+     */
+    fun search(query: String, maxDocs: Int = 30, pagesPerDoc: Int = 3): List<DocHit> {
+        val terms = TextNormalizer.queryTerms(query)
+        if (terms.isEmpty()) return emptyList()
+        val match = terms.joinToString(" ") { "$it*" }
+        val byDoc = LinkedHashMap<String, MutableList<Pair<Int, String>>>()
+        readableDatabase.rawQuery(
+            "SELECT key, page, raw FROM pages WHERE body MATCH ? LIMIT 2000", arrayOf(match)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                byDoc.getOrPut(cursor.getString(0)) { mutableListOf() } += cursor.getInt(1) to cursor.getString(2)
+            }
+        }
+        if (byDoc.isEmpty()) return emptyList()
+        val docs = HashMap<String, Triple<String, Uri?, Int>>()
+        readableDatabase.rawQuery("SELECT key, name, uri, pages FROM docs", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                docs[cursor.getString(0)] = Triple(
+                    cursor.getString(1), cursor.getString(2)?.let(Uri::parse), cursor.getInt(3)
+                )
+            }
+        }
+        return byDoc.entries
+            .sortedByDescending { it.value.size }
+            .take(maxDocs)
+            .mapNotNull { (key, pages) ->
+                val doc = docs[key] ?: return@mapNotNull null
+                val shown = pages.sortedBy { it.first }.take(pagesPerDoc).map { (page, raw) ->
+                    val (snippet, ranges) = TextNormalizer.snippet(raw, terms)
+                    PageHit(page, snippet, ranges)
+                }
+                DocHit(key, doc.first, doc.second, doc.third, pages.size, shown)
+            }
+    }
+
+    /** Pages of one document that contain [query], in page order. */
+    fun searchDocument(key: String, query: String): List<PageHit> {
+        val terms = TextNormalizer.queryTerms(query)
+        if (terms.isEmpty()) return emptyList()
+        val match = terms.joinToString(" ") { "$it*" }
+        return readableDatabase.rawQuery(
+            "SELECT page, raw FROM pages WHERE key = ? AND body MATCH ?", arrayOf(key, match)
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val (snippet, ranges) = TextNormalizer.snippet(cursor.getString(1), terms)
+                    add(PageHit(cursor.getInt(0), snippet, ranges))
+                }
+            }
+        }.sortedBy { it.page }
+    }
+
+    companion object {
+        private const val VERSION = 1
+
+        @Volatile private var instance: SearchIndex? = null
+
+        fun get(context: Context): SearchIndex =
+            instance ?: synchronized(this) { instance ?: SearchIndex(context).also { instance = it } }
+
+        /**
+         * The normalized page text, plus each word again without an Arabic prefix ("والقلب" is also
+         * stored as "القلب" and "قلب"), so a search for the bare word finds it.
+         */
+        internal fun indexBody(text: String): String {
+            val normalized = TextNormalizer.normalize(text)
+            val extra = StringBuilder()
+            for (word in normalized.split(' ')) {
+                for (prefix in PREFIXES) {
+                    if (word.length - prefix.length >= 3 && word.startsWith(prefix)) {
+                        extra.append(' ').append(word, prefix.length, word.length)
+                    }
+                }
+            }
+            return normalized + extra
+        }
+
+        private val PREFIXES = listOf("وال", "بال", "فال", "كال", "لل", "ال", "و", "ب", "ل", "ف")
+    }
+}

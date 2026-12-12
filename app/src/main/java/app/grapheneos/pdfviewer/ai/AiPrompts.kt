@@ -119,6 +119,20 @@ object AiPrompts {
             "${styleRules(language)}\n\n${context}Question: $question"
     }
 
+    /**
+     * A question about the whole lecture, answered from the [excerpts] most related to it; the
+     * model names the pages it used as [p. N] so they can be opened.
+     */
+    fun askCited(question: String, excerpts: List<app.grapheneos.pdfviewer.search.Excerpt>, language: String = answerLanguage()): String {
+        val arabic = language == "Arabic"
+        val tag = if (arabic) "صفحة" else "p."
+        val sources = excerpts.joinToString("\n\n") { "[$tag ${it.page}]\n${it.text}" }
+        return "You are a study assistant. Answer the question using only the lecture excerpts below. " +
+            "After each fact, cite the page it comes from exactly like [$tag 3]. " +
+            "If the excerpts do not contain the answer, say so in one sentence. " +
+            "${styleRules(language)}\n\nLecture excerpts:\n$sources\n\nQuestion: $question"
+    }
+
     fun mindMap(text: String, language: String = answerLanguage()): String =
         "Turn the lecture content below into a mind map. Reply with JSON only, no other text, " +
             "in exactly this shape: {\"title\":\"...\",\"children\":[{\"title\":\"...\"," +
