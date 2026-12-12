@@ -35,7 +35,8 @@ fun SelectableText(
                 customSelectionActionModeCallback = object : ActionMode.Callback {
                     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                         SelectionAction.entries.forEachIndexed { index, action ->
-                            menu.add(Menu.NONE, MENU_BASE + index, MENU_BASE + index, action.labelRes)
+                            // Low order values put the assistant actions first in the menu.
+                            menu.add(Menu.NONE, MENU_BASE + index, index, action.labelRes)
                         }
                         return true
                     }

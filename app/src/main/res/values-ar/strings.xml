@@ -129,10 +129,10 @@
     <string name="ai_stt_permission">اسمح بالميكروفون لإملاء الأسئلة</string>
     <string name="ai_lang_ar">الإملاء: العربية</string>
     <string name="ai_lang_en">الإملاء: الإنجليزية</string>
-    <string name="ai_action_explain">اشرح</string>
+    <string name="ai_action_explain">شرح</string>
     <string name="ai_action_simplify">بسّط</string>
     <string name="ai_action_translate">ترجم</string>
-    <string name="ai_action_read">اقرأ بصوت عالٍ</string>
+    <string name="ai_action_read">تحدّث بصوت عالٍ</string>
     <string name="ai_action_copy">نسخ</string>
     <string name="ai_stop">إيقاف</string>
     <string name="ai_error_no_model">حمّل نموذجًا أولًا</string>
@@ -168,4 +168,5 @@
         <item quantity="other">وُجد %1$d سطر داخل الصور. اضغط عليها مطولًا لتحديدها.</item>
     </plurals>
     <string name="ai_ocr_empty">لم يُعثر على نص في هذه الصفحة</string>
+    <string name="ai_action_summarize">تلخيص</string>
 </resources>

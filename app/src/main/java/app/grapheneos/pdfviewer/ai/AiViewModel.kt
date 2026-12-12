@@ -24,17 +24,19 @@ enum class AiTask(@StringRes val titleRes: Int) {
     Visual(R.string.ai_tool_visual),
     ExtractText(R.string.ai_tool_ocr),
     Ask(R.string.ai_task_answer),
+    SummarizeSelection(R.string.ai_action_summarize),
     ExplainSelection(R.string.ai_action_explain),
     SimplifySelection(R.string.ai_action_simplify),
     TranslateSelection(R.string.ai_action_translate)
 }
 
-/** What a text selection can be sent to. */
+/** What a text selection can be sent to, in the order the selection menu shows them. */
 enum class SelectionAction(@StringRes val labelRes: Int) {
+    Summarize(R.string.ai_action_summarize),
     Explain(R.string.ai_action_explain),
+    ReadAloud(R.string.ai_action_read),
     Simplify(R.string.ai_action_simplify),
-    Translate(R.string.ai_action_translate),
-    ReadAloud(R.string.ai_action_read)
+    Translate(R.string.ai_action_translate)
 }
 
 /** Access to the page currently shown in the viewer. */
@@ -173,6 +175,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         if (clean.isEmpty()) return
         when (action) {
             SelectionAction.ReadAloud -> tts.speak(clean)
+            SelectionAction.Summarize -> run(AiTask.SummarizeSelection, access, clean)
             SelectionAction.Explain -> run(AiTask.ExplainSelection, access, clean)
             SelectionAction.Simplify -> run(AiTask.SimplifySelection, access, clean)
             SelectionAction.Translate -> run(AiTask.TranslateSelection, access, clean)
@@ -221,6 +224,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun execute(task: AiTask, access: PageAccess?, input: String) {
         when (task) {
+            AiTask.SummarizeSelection -> answer(task, AiPrompts.summarize(input))
             AiTask.ExplainSelection -> answer(task, AiPrompts.explainTerm(input))
             AiTask.SimplifySelection -> answer(task, AiPrompts.simplify(input))
             AiTask.TranslateSelection -> answer(task, AiPrompts.translate(input))

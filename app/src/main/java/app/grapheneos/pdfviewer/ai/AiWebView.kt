@@ -28,16 +28,29 @@ class AiWebView(context: Context) : WebView(context) {
 
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             val created = original.onCreateActionMode(mode, menu)
-            if (created) {
-                SelectionAction.entries.forEachIndexed { index, action ->
-                    menu.add(Menu.NONE, MENU_BASE + index, Menu.NONE, action.labelRes)
-                }
-            }
+            if (created) addActions(menu)
             return created
         }
 
-        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean =
-            original.onPrepareActionMode(mode, menu)
+        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+            val changed = original.onPrepareActionMode(mode, menu)
+            // The WebView may rebuild its menu when the selection changes; put ours back.
+            val added = addActions(menu)
+            return changed || added
+        }
+
+        /** Adds Summarize, Explain, Read aloud, ... first in the menu. Returns whether it changed. */
+        private fun addActions(menu: Menu): Boolean {
+            var added = false
+            SelectionAction.entries.forEachIndexed { index, action ->
+                if (menu.findItem(MENU_BASE + index) == null) {
+                    menu.add(Menu.NONE, MENU_BASE + index, index, action.labelRes)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                    added = true
+                }
+            }
+            return added
+        }
 
         override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
             val action = SelectionAction.entries.getOrNull(item.itemId - MENU_BASE)

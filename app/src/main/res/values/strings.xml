@@ -161,4 +161,5 @@
         <item quantity="other">Found %1$d lines in the pictures. Long-press them to select them.</item>
     </plurals>
     <string name="ai_ocr_empty">No text found on this page</string>
+    <string name="ai_action_summarize">Summarize</string>
 </resources>

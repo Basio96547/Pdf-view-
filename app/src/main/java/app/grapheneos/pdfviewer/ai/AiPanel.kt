@@ -7,36 +7,64 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Quiz
+import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,20 +74,33 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.grapheneos.pdfviewer.R
+import app.grapheneos.pdfviewer.ui.GlassBackdrop
+import app.grapheneos.pdfviewer.ui.GlassButton
+import app.grapheneos.pdfviewer.ui.GlassCard
+import app.grapheneos.pdfviewer.ui.GlassIconButton
+import app.grapheneos.pdfviewer.ui.GlassSegmented
+import app.grapheneos.pdfviewer.ui.glass
+import app.grapheneos.pdfviewer.ui.glassStyle
+import app.grapheneos.pdfviewer.ui.pressScale
 
 /**
  * Full-screen AI assistant. [pageAccess] is null on the home screen, where only model management,
  * free questions and flashcard review are available.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiPanel(
     viewModel: AiViewModel,
@@ -70,7 +111,7 @@ fun AiPanel(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        GlassBackdrop {
             var reviewing by rememberSaveable { mutableStateOf(false) }
             val dueCards by viewModel.dueCards.collectAsStateWithLifecycle()
             val notice by viewModel.notice.collectAsStateWithLifecycle()
@@ -83,42 +124,90 @@ fun AiPanel(
                 }
             }
 
-            Column(modifier = Modifier.fillMaxSize()) {
-                TopAppBar(
-                    title = {
-                        Text(stringResource(if (reviewing) R.string.ai_review_title else R.string.ai_title))
-                    },
-                    actions = {
-                        IconButton(onClick = {
-                            if (reviewing) reviewing = false else onDismiss()
-                        }) {
-                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
-                        }
-                    }
-                )
+            // Sheet-like entrance: the content rises and fades in with a spring.
+            val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+            AnimatedVisibility(
+                visibleState = visible,
+                enter = slideInVertically(
+                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)
+                ) { it / 6 } + fadeIn(tween(220))
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .imePadding()
                 ) {
-                    if (reviewing) {
-                        ReviewView(due = dueCards, onRate = viewModel::rate)
-                    } else {
-                        ModelSection(viewModel)
-                        ToolsSection(viewModel, pageAccess, dueCards.size, onReview = {
-                            viewModel.refreshDeck()
-                            reviewing = true
-                        })
-                        AskSection(viewModel, pageAccess)
-                        OutputSection(viewModel, pageAccess)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
+                    ) {
+                        AnimatedContent(
+                            targetState = reviewing,
+                            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
+                            label = "title",
+                            modifier = Modifier.weight(1f)
+                        ) { isReviewing ->
+                            Text(
+                                stringResource(if (isReviewing) R.string.ai_review_title else R.string.ai_title),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        GlassIconButton(
+                            Icons.Default.Close,
+                            contentDescription = stringResource(R.string.action_close),
+                            onClick = { if (reviewing) reviewing = false else onDismiss() }
+                        )
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        AnimatedContent(
+                            targetState = reviewing,
+                            transitionSpec = {
+                                (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f)) togetherWith fadeOut(tween(120))
+                            },
+                            label = "page"
+                        ) { isReviewing ->
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                if (isReviewing) {
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        ReviewView(due = dueCards, onRate = viewModel::rate)
+                                    }
+                                } else {
+                                    ModelSection(viewModel)
+                                    ToolsSection(viewModel, pageAccess, dueCards.size, onReview = {
+                                        viewModel.refreshDeck()
+                                        reviewing = true
+                                    })
+                                    AskSection(viewModel, pageAccess)
+                                    OutputSection(viewModel, pageAccess)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(24.dp))
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+    )
 }
 
 @Composable
@@ -127,33 +216,54 @@ private fun ModelSection(viewModel: AiViewModel) {
     val active by viewModel.activeModel.collectAsStateWithLifecycle()
     val state by viewModel.engineState.collectAsStateWithLifecycle()
     val progress by viewModel.installProgress.collectAsStateWithLifecycle()
+    val style = glassStyle()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.install(uri)
     }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.ai_section_model), style = MaterialTheme.typography.titleMedium)
+    GlassCard(modifier = Modifier.fillMaxWidth().animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle(stringResource(R.string.ai_section_model))
 
             if (models.isEmpty()) {
-                Text(stringResource(R.string.ai_no_model), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(R.string.ai_no_model),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             } else {
                 models.forEach { model ->
                     val isActive = model.name == active?.name
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        FilterChip(
-                            selected = isActive,
-                            onClick = { viewModel.selectModel(model) },
-                            label = { Text(model.name, maxLines = 1) },
-                            modifier = Modifier.weight(1f)
+                    val interaction = remember { MutableInteractionSource() }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressScale(interaction, 0.98f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isActive) style.selectedFill.copy(alpha = 0.6f) else Color.Transparent)
+                            .clickable(interactionSource = interaction, indication = null) {
+                                viewModel.selectModel(model)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            if (isActive) Icons.Outlined.CheckCircle else Icons.Outlined.Memory,
+                            contentDescription = null,
+                            tint = if (isActive) style.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            model.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 10.dp)
                         )
                         TextButton(onClick = { viewModel.deleteModel(model) }) {
-                            Text(stringResource(R.string.ai_model_delete))
+                            Text(stringResource(R.string.ai_model_delete), color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -166,22 +276,25 @@ private fun ModelSection(viewModel: AiViewModel) {
                     )
                     is EngineState.Error -> stringResource(R.string.ai_model_error, s.message)
                 }
-                Text(statusText, style = MaterialTheme.typography.bodyMedium)
-                if (state == EngineState.Loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                AnimatedContent(targetState = statusText, label = "status") { text ->
+                    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (state == EngineState.Loading) GlassProgress()
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state is EngineState.Ready) {
-                        OutlinedButton(onClick = viewModel::unloadModel) {
-                            Text(stringResource(R.string.ai_model_unload))
-                        }
-                    } else {
-                        Button(
-                            onClick = viewModel::loadActiveModel,
-                            enabled = state != EngineState.Loading && active != null
-                        ) {
-                            Text(stringResource(R.string.ai_model_load))
-                        }
-                    }
+                if (state is EngineState.Ready) {
+                    GlassButton(
+                        text = stringResource(R.string.ai_model_unload),
+                        onClick = viewModel::unloadModel,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    GlassButton(
+                        text = stringResource(R.string.ai_model_load),
+                        onClick = viewModel::loadActiveModel,
+                        enabled = state != EngineState.Loading && active != null,
+                        prominent = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
@@ -189,21 +302,49 @@ private fun ModelSection(viewModel: AiViewModel) {
             if (installing != null) {
                 if (installing >= 0f) {
                     Text(stringResource(R.string.ai_installing, (installing * 100).toInt()))
-                    LinearProgressIndicator(progress = { installing }, modifier = Modifier.fillMaxWidth())
+                    GlassProgress(installing)
                 } else {
                     Text(stringResource(R.string.ai_installing_unknown))
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    GlassProgress()
                 }
             } else {
-                FilledTonalButton(onClick = { picker.launch(arrayOf("*/*")) }) {
-                    Text(
-                        stringResource(
-                            if (models.isEmpty()) R.string.ai_install_model else R.string.ai_install_another
-                        )
-                    )
-                }
+                GlassButton(
+                    text = stringResource(
+                        if (models.isEmpty()) R.string.ai_install_model else R.string.ai_install_another
+                    ),
+                    icon = Icons.Outlined.FileOpen,
+                    onClick = { picker.launch(arrayOf("*/*")) },
+                    prominent = models.isEmpty(),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
+    }
+}
+
+/** Thin rounded progress bar in the accent colour. */
+@Composable
+private fun GlassProgress(progress: Float? = null) {
+    val style = glassStyle()
+    val modifier = Modifier
+        .fillMaxWidth()
+        .height(6.dp)
+        .clip(RoundedCornerShape(50))
+    if (progress == null) {
+        LinearProgressIndicator(
+            modifier = modifier,
+            color = style.accent,
+            trackColor = style.accent.copy(alpha = 0.15f),
+            strokeCap = StrokeCap.Round
+        )
+    } else {
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = modifier,
+            color = style.accent,
+            trackColor = style.accent.copy(alpha = 0.15f),
+            strokeCap = StrokeCap.Round
+        )
     }
 }
 
@@ -216,50 +357,65 @@ private fun ToolsSection(
 ) {
     val state by viewModel.engineState.collectAsStateWithLifecycle()
     val speaking by viewModel.speaking.collectAsStateWithLifecycle()
+    val whole by viewModel.wholeDocument.collectAsStateWithLifecycle()
     val ready = state is EngineState.Ready
     val hasPage = pageAccess != null
 
-    val whole by viewModel.wholeDocument.collectAsStateWithLifecycle()
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (hasPage) {
-            FilterChip(
+            GlassSegmented(
+                options = listOf(
+                    false to stringResource(R.string.ai_scope_page),
+                    true to stringResource(R.string.ai_scope_document)
+                ),
                 selected = whole,
-                onClick = { viewModel.wholeDocument.value = !whole },
-                label = {
-                    Text(stringResource(if (whole) R.string.ai_scope_document else R.string.ai_scope_page))
+                onSelect = { viewModel.wholeDocument.value = it },
+                modifier = Modifier.fillMaxWidth()
+            )
+            ToolRow(
+                ToolSpec(R.string.ai_tool_explain, Icons.Outlined.Lightbulb, ready) {
+                    viewModel.run(AiTask.Explain, pageAccess)
+                },
+                ToolSpec(R.string.ai_tool_translate, Icons.Outlined.Translate, ready) {
+                    viewModel.run(AiTask.Translate, pageAccess)
                 }
             )
             ToolRow(
-                ToolSpec(R.string.ai_tool_explain, ready) { viewModel.run(AiTask.Explain, pageAccess) },
-                ToolSpec(R.string.ai_tool_translate, ready) { viewModel.run(AiTask.Translate, pageAccess) }
+                ToolSpec(R.string.ai_tool_mindmap, Icons.Outlined.AccountTree, ready) {
+                    viewModel.run(AiTask.MindMap, pageAccess)
+                },
+                ToolSpec(R.string.ai_tool_quiz, Icons.Outlined.Quiz, ready) {
+                    viewModel.run(AiTask.Quiz, pageAccess)
+                }
             )
             ToolRow(
-                ToolSpec(R.string.ai_tool_mindmap, ready) { viewModel.run(AiTask.MindMap, pageAccess) },
-                ToolSpec(R.string.ai_tool_quiz, ready) { viewModel.run(AiTask.Quiz, pageAccess) }
-            )
-            ToolRow(
-                ToolSpec(R.string.ai_tool_visual, ready) { viewModel.run(AiTask.Visual, pageAccess) },
+                ToolSpec(R.string.ai_tool_visual, Icons.Outlined.Image, ready) {
+                    viewModel.run(AiTask.Visual, pageAccess)
+                },
                 // OCR runs on the device without a model.
-                ToolSpec(R.string.ai_tool_ocr, true) { viewModel.run(AiTask.ExtractText, pageAccess) }
+                ToolSpec(R.string.ai_tool_ocr, Icons.Outlined.DocumentScanner, true) {
+                    viewModel.run(AiTask.ExtractText, pageAccess)
+                }
             )
         }
         ToolRow(
             if (hasPage) {
                 ToolSpec(
                     if (speaking) R.string.ai_tool_stop_reading else R.string.ai_tool_read,
+                    if (speaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
                     true
                 ) { pageAccess?.let { viewModel.readPageAloud(it) } }
             } else {
                 null
             },
-            ToolSpec(R.string.ai_tool_review, true, dueCount, onReview)
+            ToolSpec(R.string.ai_tool_review, Icons.Outlined.Style, true, dueCount, onReview)
         )
     }
 }
 
 private class ToolSpec(
     val labelRes: Int,
+    val icon: ImageVector,
     val enabled: Boolean,
     val count: Int? = null,
     val onClick: () -> Unit
@@ -267,24 +423,58 @@ private class ToolSpec(
 
 @Composable
 private fun ToolRow(first: ToolSpec?, second: ToolSpec?) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
         listOf(first, second).forEach { spec ->
             if (spec == null) {
                 Spacer(Modifier.weight(1f))
             } else {
-                FilledTonalButton(
-                    onClick = spec.onClick,
-                    enabled = spec.enabled,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    val label = if (spec.count != null) {
-                        stringResource(spec.labelRes, spec.count)
-                    } else {
-                        stringResource(spec.labelRes)
-                    }
-                    Text(label, maxLines = 2)
-                }
+                ToolTile(spec, Modifier.weight(1f))
             }
+        }
+    }
+}
+
+/** Glass tile with an icon bubble and a label, like iOS control centre tiles. */
+@Composable
+private fun ToolTile(spec: ToolSpec, modifier: Modifier = Modifier) {
+    val style = glassStyle()
+    val label = if (spec.count != null) {
+        stringResource(spec.labelRes, spec.count)
+    } else {
+        stringResource(spec.labelRes)
+    }
+    GlassCard(
+        onClick = if (spec.enabled) spec.onClick else null,
+        shape = RoundedCornerShape(22.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+        modifier = modifier.height(64.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(style.accent.copy(alpha = if (spec.enabled) 0.16f else 0.06f))
+            ) {
+                Icon(
+                    spec.icon,
+                    contentDescription = null,
+                    tint = style.accent.copy(alpha = if (spec.enabled) 1f else 0.4f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (spec.enabled) 1f else 0.4f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 10.dp)
+            )
         }
     }
 }
@@ -297,6 +487,7 @@ private fun AskSection(viewModel: AiViewModel, pageAccess: PageAccess?) {
     val state by viewModel.engineState.collectAsStateWithLifecycle()
     var arabic by rememberSaveable { mutableStateOf(true) }
     val languageTag = if (arabic) "ar-SA" else "en-US"
+    val style = glassStyle()
 
     val permissionDenied = stringResource(R.string.ai_stt_permission)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -319,37 +510,61 @@ private fun AskSection(viewModel: AiViewModel, pageAccess: PageAccess?) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        TextField(
             value = text,
             onValueChange = { viewModel.askText.value = it },
             placeholder = { Text(stringResource(R.string.ai_ask_hint)) },
-            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                cursorColor = style.accent
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .glass(style, RoundedCornerShape(26.dp), elevation = 8.dp),
             trailingIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = ::toggleDictation) {
                         Icon(
                             if (listening) Icons.Default.MicOff else Icons.Default.Mic,
+                            tint = if (listening) MaterialTheme.colorScheme.error else style.accent,
                             contentDescription = stringResource(
                                 if (listening) R.string.ai_mic_stop else R.string.ai_mic_start
                             )
                         )
                     }
-                    IconButton(
-                        onClick = { viewModel.ask(pageAccess) },
-                        enabled = state is EngineState.Ready && text.isNotBlank()
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.ai_ask_send))
+                    val canSend = state is EngineState.Ready && text.isNotBlank()
+                    IconButton(onClick = { viewModel.ask(pageAccess) }, enabled = canSend) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(if (canSend) style.accent else style.accent.copy(alpha = 0.25f))
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                tint = Color.White,
+                                contentDescription = stringResource(R.string.ai_ask_send),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
         )
-        FilterChip(
+        GlassSegmented(
+            options = listOf(
+                true to stringResource(R.string.ai_lang_ar),
+                false to stringResource(R.string.ai_lang_en)
+            ),
             selected = arabic,
-            onClick = { arabic = !arabic },
-            label = {
-                Text(stringResource(if (arabic) R.string.ai_lang_ar else R.string.ai_lang_en))
-            }
+            onSelect = { arabic = it },
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -363,35 +578,64 @@ private fun OutputSection(viewModel: AiViewModel, pageAccess: PageAccess?) {
         viewModel.onSelection(action, selected, pageAccess)
     }
 
-    when (val out = output) {
-        AiOutput.Idle -> {}
-        is AiOutput.Working -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(out.titleRes), style = MaterialTheme.typography.titleMedium)
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            if (out.text.isNotEmpty()) SelectableText(out.text, onAction)
-            OutlinedButton(onClick = viewModel::stop) { Text(stringResource(R.string.ai_stop)) }
-        }
-        is AiOutput.Answer -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(out.titleRes), style = MaterialTheme.typography.titleMedium)
-            out.note?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-            SelectableText(out.text, onAction)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    if (speaking) viewModel.stopSpeaking() else viewModel.speak(out.text)
-                }) {
-                    Text(stringResource(if (speaking) R.string.ai_tool_stop_reading else R.string.ai_action_read))
-                }
-                OutlinedButton(onClick = { copyToClipboard(context, out.text) }) {
-                    Text(stringResource(R.string.ai_action_copy))
+    // Animate between kinds of output (working → answer, map, quiz...), not on every streamed word.
+    AnimatedContent(
+        targetState = output,
+        contentKey = { it::class },
+        transitionSpec = {
+            (fadeIn(tween(260)) + slideInVertically(spring(dampingRatio = 0.85f)) { it / 10 }) togetherWith
+                fadeOut(tween(120))
+        },
+        label = "output"
+    ) { out ->
+        when (out) {
+            AiOutput.Idle -> Spacer(Modifier.height(1.dp))
+            is AiOutput.Working -> GlassCard(modifier = Modifier.fillMaxWidth().animateContentSize()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle(stringResource(out.titleRes))
+                    GlassProgress()
+                    if (out.text.isNotEmpty()) SelectableText(out.text, onAction)
+                    GlassButton(
+                        text = stringResource(R.string.ai_stop),
+                        icon = Icons.Outlined.StopCircle,
+                        onClick = viewModel::stop
+                    )
                 }
             }
+            is AiOutput.Answer -> GlassCard(modifier = Modifier.fillMaxWidth().animateContentSize()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle(stringResource(out.titleRes))
+                    out.note?.let {
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    SelectableText(out.text, onAction)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = stringResource(if (speaking) R.string.ai_tool_stop_reading else R.string.ai_action_read),
+                            icon = if (speaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
+                            onClick = { if (speaking) viewModel.stopSpeaking() else viewModel.speak(out.text) }
+                        )
+                        GlassButton(
+                            text = stringResource(R.string.ai_action_copy),
+                            icon = Icons.Outlined.ContentCopy,
+                            onClick = { copyToClipboard(context, out.text) }
+                        )
+                    }
+                }
+            }
+            is AiOutput.MindMapResult -> GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle(stringResource(R.string.ai_tool_mindmap))
+                    MindMapView(out.root)
+                }
+            }
+            is AiOutput.QuizResult -> GlassCard(modifier = Modifier.fillMaxWidth()) {
+                QuizView(out.quiz, out.savedCards)
+            }
+            is AiOutput.Failure -> GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(out.message, color = MaterialTheme.colorScheme.error)
+            }
         }
-        is AiOutput.MindMapResult -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.ai_tool_mindmap), style = MaterialTheme.typography.titleMedium)
-            MindMapView(out.root)
-        }
-        is AiOutput.QuizResult -> QuizView(out.quiz, out.savedCards)
-        is AiOutput.Failure -> Text(out.message, color = MaterialTheme.colorScheme.error)
     }
 }
 

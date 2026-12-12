@@ -47,6 +47,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -987,9 +988,14 @@ private fun PdfTopAppBar(
                         contentDescription = TestTags.OVERFLOW_MENU
                     )
                 }
+                // Glass context menu: rounded, translucent, softly lit edge.
                 DropdownMenu(
                     expanded = showMenu,
-                    onDismissRequest = { onMenuToggle(false) }
+                    onDismissRequest = { onMenuToggle(false) },
+                    shape = RoundedCornerShape(22.dp),
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    shadowElevation = 18.dp,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
                 ) {
                     if (hasPages) {
                         DropdownMenuItem(

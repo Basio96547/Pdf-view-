@@ -96,6 +96,11 @@ object AiPrompts {
         "Explain the following word or passage in simple terms: give its meaning, then one short " +
             "example. ${styleRules(language)}\n\nText:\n${clip(text)}"
 
+    fun summarize(text: String, language: String = answerLanguage()): String =
+        "Summarize the following text for a student: start with one sentence that gives the main " +
+            "idea, then up to 5 short bullet points with the key facts. ${styleRules(language)}" +
+            "\n\nText:\n${clip(text)}"
+
     fun simplify(text: String, language: String = answerLanguage()): String =
         "Rewrite the following text in much simpler words so that a beginner understands it, " +
             "without losing the important facts. ${styleRules(language)}\n\nText:\n${clip(text)}"
