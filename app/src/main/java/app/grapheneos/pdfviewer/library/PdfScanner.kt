@@ -73,9 +73,8 @@ object PdfScanner {
                         name = name,
                         folder = displayFolder(path),
                         sizeBytes = size,
-                        // A file copied or downloaded keeps its old modified date, so the newest of the two
-                        // dates says when it really arrived.
-                        modifiedSeconds = maxOf(cursor.getLong(dateColumn), cursor.getLong(addedColumn))
+                        // When the file reached this device; its modified date stays old for downloaded or copied files.
+                        modifiedSeconds = cursor.getLong(addedColumn).takeIf { it > 0 } ?: cursor.getLong(dateColumn)
                     )
                 )
             }
