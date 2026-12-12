@@ -1,6 +1,8 @@
 #include "llm_engine.h"
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 
 #include "common.h"
 #include "ggml_setup.h"
@@ -151,15 +153,25 @@ std::string LlmEngine::format(const std::string &user_prompt) const {
 
 int LlmEngine::decode(const llama_tokens &tokens, llama_pos start, bool last_logits) {
     common_batch batch(context_);
-    for (size_t i = 0; i < tokens.size(); i += BATCH_SIZE) {
-        const size_t count = std::min(tokens.size() - i, static_cast<size_t>(BATCH_SIZE));
+    const bool on_gpu = !gpu_name_.empty();
+    // On the GPU the steps are small, so the usage limit can pause between them.
+    const size_t step = on_gpu ? GPU_UBATCH_SIZE : BATCH_SIZE;
+    for (size_t i = 0; i < tokens.size(); i += step) {
+        const size_t count = std::min(tokens.size() - i, step);
         batch.clear();
         for (size_t j = 0; j < count; j++) {
             const bool logits = last_logits && i + j == tokens.size() - 1;
             batch.add(tokens[i + j], start + static_cast<llama_pos>(i + j), 0, logits);
         }
+        const auto started = std::chrono::steady_clock::now();
         const int result = llama_process(context_, LLAMA_PROCESS_TYPE_DECODE, batch.get());
         if (result != 0) return result;
+        const int limit = gpu_limit_.load();
+        if (on_gpu && limit < 100) {
+            // Busy for `work`, then idle so that work / (work + rest) == limit.
+            const auto work = std::chrono::steady_clock::now() - started;
+            std::this_thread::sleep_for(work * (100 - limit) / limit);
+        }
         cached_.insert(cached_.end(), tokens.begin() + static_cast<long>(i),
                        tokens.begin() + static_cast<long>(i + count));
     }

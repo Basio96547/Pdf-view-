@@ -115,6 +115,8 @@
     <string name="ai_use_gpu">التشغيل على كرت الشاشة (GPU)</string>
     <string name="ai_use_gpu_hint">أسرع في الجوالات ذات GPU مدعوم (سنابدراغون). يعود إلى المعالج وحده إن لم يعمل، ويبقى التمرير سلساً أثناء العمل.</string>
     <string name="ai_use_gpu_running">يعمل على %1$s</string>
+    <string name="ai_gpu_limit">حد استخدام كرت الشاشة</string>
+    <string name="ai_gpu_limit_hint">يرتاح كرت الشاشة بين الخطوات فيعمل بتردد أقل ويبقى بارداً. في S25 Ultra نسبة 85% تعادل نحو 1000 ميغاهرتز. يسري على نماذج GGUF.</string>
     <string name="ai_model_not_loaded">غير محمّل</string>
     <string name="ai_model_error">تعذّر تحميل النموذج: %1$s</string>
     <string name="ai_tool_explain">شرح الصفحة</string>

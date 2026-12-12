@@ -65,6 +65,11 @@ internal object LlamaBridge {
     /** The GPU the loaded model runs on (for example "QUALCOMM Adreno(TM) 750"), or null on the CPU. */
     fun gpuName(): String? = if (available == true) nativeGpuName().takeIf { it.isNotBlank() } else null
 
+    /** Caps how busy the GPU may be (10 to 100 percent); takes effect at the next step. */
+    fun setGpuLimit(percent: Int) {
+        if (available == true) nativeSetGpuLimit(percent)
+    }
+
     fun unload() {
         if (available == true) nativeUnload()
     }
@@ -90,6 +95,7 @@ internal object LlamaBridge {
         listener: ProgressListener
     ): Int
     private external fun nativeGpuName(): String
+    private external fun nativeSetGpuLimit(percent: Int)
     private external fun nativeGenerate(
         prompt: String,
         maxTokens: Int,

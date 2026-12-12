@@ -112,6 +112,8 @@
     <string name="ai_use_gpu">Run on the GPU</string>
     <string name="ai_use_gpu_hint">Faster on phones with a supported GPU (Snapdragon). Falls back to the CPU on its own; scrolling stays smooth while it works.</string>
     <string name="ai_use_gpu_running">Running on %1$s</string>
+    <string name="ai_gpu_limit">GPU usage limit</string>
+    <string name="ai_gpu_limit_hint">The GPU rests between steps so it runs at lower clocks and stays cool. On the S25 Ultra 85% is about 1000 MHz. Applies to GGUF models.</string>
     <string name="ai_model_not_loaded">Not loaded</string>
     <string name="ai_model_error">Could not load the model: %1$s</string>
     <string name="ai_tool_explain">Explain this page</string>

@@ -122,6 +122,14 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         if (AiEngine.isReady) loadActiveModel()
     }
 
+    /** How busy the GPU may be, in percent (see [AiEngine.GPU_LIMITS]); applies at once. */
+    private val _gpuLimit = MutableStateFlow(AiEngine.gpuLimit(app))
+    val gpuLimit: StateFlow<Int> = _gpuLimit.asStateFlow()
+    fun setGpuLimit(percent: Int) {
+        AiEngine.setGpuLimit(app, percent)
+        _gpuLimit.value = percent
+    }
+
     /** Whether the language model adds tashkeel before the voice reads Arabic text. */
     private val _autoTashkeel = MutableStateFlow(Diacritizer.isEnabled(app))
     val autoTashkeel: StateFlow<Boolean> = _autoTashkeel.asStateFlow()

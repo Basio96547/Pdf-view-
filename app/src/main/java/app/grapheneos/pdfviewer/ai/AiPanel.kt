@@ -284,6 +284,7 @@ private fun ModelPill(viewModel: AiViewModel) {
     val voice by viewModel.voice.collectAsStateWithLifecycle()
     val autoTashkeel by viewModel.autoTashkeel.collectAsStateWithLifecycle()
     val useGpu by viewModel.useGpu.collectAsStateWithLifecycle()
+    val gpuLimit by viewModel.gpuLimit.collectAsStateWithLifecycle()
     val loadProgress by viewModel.loadProgress.collectAsStateWithLifecycle()
     var expanded by rememberSaveable { mutableStateOf(false) }
     val style = glassStyle()
@@ -442,6 +443,25 @@ private fun ModelPill(viewModel: AiViewModel) {
                                     checkedTrackColor = style.ink
                                 )
                             )
+                        }
+                        if (useGpu) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+                            ) {
+                                Text(stringResource(R.string.ai_gpu_limit), style = MaterialTheme.typography.bodyMedium)
+                                GlassSegmented(
+                                    options = AiEngine.GPU_LIMITS.map { it to "$it%" },
+                                    selected = gpuLimit,
+                                    onSelect = viewModel::setGpuLimit,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    stringResource(R.string.ai_gpu_limit_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                     speechModel?.let { speech ->

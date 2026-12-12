@@ -62,6 +62,23 @@ object AiEngine {
     fun useGpu(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_GPU, true)
 
+    private const val KEY_GPU_LIMIT = "gpu_limit"
+
+    /**
+     * The choices for how busy the GPU may be, in percent. Apps cannot set GPU clocks; keeping the
+     * GPU idle part of the time makes the phone run it at lower clocks instead. On the S25 Ultra
+     * (Adreno 830, about 1.2 GHz at most) 85% is roughly a 1000 MHz ceiling.
+     */
+    val GPU_LIMITS = listOf(50, 70, 85, 100)
+
+    fun gpuLimit(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_GPU_LIMIT, 85)
+
+    fun setGpuLimit(context: Context, percent: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_GPU_LIMIT, percent).apply()
+        LlamaBridge.setGpuLimit(percent)
+    }
+
     fun setUseGpu(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_GPU, enabled).apply()
     }
@@ -75,6 +92,7 @@ object AiEngine {
                 closeEngine()
                 if (model.kind == ModelKind.Gguf) {
                     _loadProgress.value = 0f
+                    if (LlamaBridge.init(appContext)) LlamaBridge.setGpuLimit(gpuLimit(appContext))
                     val error = LlamaBridge.load(appContext, model.file.path, useGpu(appContext)) {
                         _loadProgress.value = it
                     }

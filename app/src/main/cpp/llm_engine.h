@@ -38,6 +38,11 @@ public:
     LoadStatus load(const std::string &path, int context_tokens, bool use_gpu,
                     const std::function<bool(float)> &progress);
 
+    // Caps how busy the GPU may be, from 10 to 100 percent: after each step on the GPU the engine
+    // pauses so the GPU is idle for the rest of the time. The phone then keeps the GPU at lower
+    // clocks and cooler, which apps cannot set directly.
+    void set_gpu_limit(int percent) { gpu_limit_.store(percent < 10 ? 10 : (percent > 100 ? 100 : percent)); }
+
     // The GPU the loaded model runs on, or "" when it runs on the CPU.
     std::string gpu_name() const { return gpu_name_; }
 
@@ -61,6 +66,7 @@ private:
     // Tokens currently held in the key-value cache (sequence 0).
     llama_tokens cached_;
     std::string gpu_name_;
+    std::atomic<int> gpu_limit_{100};
     std::atomic<bool> cancel_{false};
 };
 

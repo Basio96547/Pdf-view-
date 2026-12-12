@@ -88,3 +88,8 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeGpuName(JNIEnv *env, jobject /*this*/) {
     return env->NewStringUTF(g_engine.gpu_name().c_str());
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeSetGpuLimit(JNIEnv * /*env*/, jobject /*this*/, jint percent) {
+    g_engine.set_gpu_limit(percent);
+}
