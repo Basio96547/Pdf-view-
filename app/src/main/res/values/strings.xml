@@ -245,6 +245,10 @@
     <string name="library_matching_names">File names</string>
     <string name="library_progress">page %1$d of %2$d</string>
     <string name="library_progress_done">finished</string>
+    <string name="library_progress_short" translatable="false">%1$d/%2$d</string>
+    <string name="library_recent_title">Recently opened</string>
+    <string name="library_recent_clear">Clear</string>
+    <string name="library_recent_remove">Remove from recent</string>
     <plurals name="library_hit_pages">
         <item quantity="one">1 page</item>
         <item quantity="other">%1$d pages</item>

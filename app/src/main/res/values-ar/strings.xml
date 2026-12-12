@@ -252,6 +252,9 @@
     <string name="library_matching_names">أسماء الملفات</string>
     <string name="library_progress">صفحة %1$d من %2$d</string>
     <string name="library_progress_done">انتهيت</string>
+    <string name="library_recent_title">آخر ما فتحته</string>
+    <string name="library_recent_clear">مسح</string>
+    <string name="library_recent_remove">إزالة من القائمة</string>
     <plurals name="library_hit_pages">
         <item quantity="zero">لا صفحات</item>
         <item quantity="one">صفحة واحدة</item>
