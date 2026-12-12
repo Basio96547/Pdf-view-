@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchoredScroll, isFar, mostVisible, renderOrder, visibleRange } from "./pages.js";
+import { anchoredScroll, isFar, mostVisible, renderOrder, visibleRange, zoomTransform } from "./pages.js";
 
 // Ten pages of 100px with 10px between them: page n spans [(n-1)*110, (n-1)*110+100].
 const top = (n) => (n - 1) * 110;
@@ -55,5 +55,28 @@ describe("anchoredScroll", () => {
         // A point 25% across and 50% down a page that doubled to 800x1000 at (20, 300).
         const scroll = anchoredScroll({ rx: 0.25, ry: 0.5 }, { left: 20, top: 300, width: 800, height: 1000 }, 100, 200);
         expect(scroll).toEqual({ x: 120, y: 600 });
+    });
+});
+
+describe("zoomTransform", () => {
+    const apply = (t, x, y) => ({ x: t.tx + t.scale * x, y: t.ty + t.scale * y });
+
+    it("keeps the zoom point in place", () => {
+        const start = { scale: 1, tx: 0, ty: 0 };
+        const zoomed = zoomTransform(start, 2, 100, 300);
+        expect(zoomed.scale).toBe(2);
+        expect(apply(zoomed, 100, 300)).toEqual({ x: 100, y: 300 });
+    });
+
+    it("adds up steps taken about moving points", () => {
+        let t = { scale: 1, tx: 0, ty: 0 };
+        t = zoomTransform(t, 1.5, 50, 80);
+        // The point now shown at (120, 200) stays there through the next step.
+        const before = { x: (120 - t.tx) / t.scale, y: (200 - t.ty) / t.scale };
+        t = zoomTransform(t, 0.5, 120, 200);
+        expect(t.scale).toBeCloseTo(0.75);
+        const after = apply(t, before.x, before.y);
+        expect(after.x).toBeCloseTo(120);
+        expect(after.y).toBeCloseTo(200);
     });
 });

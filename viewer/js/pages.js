@@ -90,3 +90,17 @@ export function anchoredScroll(anchor, box, focusX, focusY) {
         y: box.top + anchor.ry * box.height - focusY,
     };
 }
+
+/**
+ * The page column's transform after zooming it by [ratio] about the point (qx, qy), given in the
+ * column's own coordinates before any transform. Used while two fingers zoom, when the pages are
+ * only scaled on screen and laid out again when the fingers lift.
+ * @param {{scale: number, tx: number, ty: number}} transform maps a column point p to t + scale * p
+ */
+export function zoomTransform(transform, ratio, qx, qy) {
+    return {
+        scale: transform.scale * ratio,
+        tx: ratio * transform.tx + (1 - ratio) * qx,
+        ty: ratio * transform.ty + (1 - ratio) * qy,
+    };
+}
