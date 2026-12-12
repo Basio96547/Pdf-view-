@@ -513,13 +513,16 @@ fun PdfViewerScreen(
                     abs(deltaX) > swipeThreshold &&
                     abs(velocityX) > swipeVelocityThreshold
                 ) {
-                    if (deltaX < 0 && !wv.canScrollHorizontally(1)) {
-                        jumpToPage(viewModel, wv, viewModel.page.value + 1)
-                        return true
-                    } else if (deltaX > 0 && !wv.canScrollHorizontally(-1)) {
-                        jumpToPage(viewModel, wv, viewModel.page.value - 1)
-                        return true
+                    val target = when {
+                        deltaX < 0 && !wv.canScrollHorizontally(1) -> viewModel.page.value + 1
+                        deltaX > 0 && !wv.canScrollHorizontally(-1) -> viewModel.page.value - 1
+                        else -> return false
                     }
+                    // Dragging a selection handle sideways is not a swipe: with text selected the page stays.
+                    wv.evaluateJavascript("isTextSelected()") { selection ->
+                        if (!selection.toBoolean()) jumpToPage(viewModel, wv, target)
+                    }
+                    return true
                 }
                 return false
             }

@@ -11,6 +11,7 @@ import { fitSize, joinTextItems } from "./ai.js";
 import { dropCoveredLines, fillOcrLayer, parseOcrLines } from "./ocr.js";
 import { contentBounds, cropViewBox } from "./trim.js";
 import { createAnnotationLayers } from "./annotations.js";
+import { guardSelection } from "./selection.js";
 
 GlobalWorkerOptions.workerSrc = "/viewer/js/worker.js";
 
@@ -368,6 +369,8 @@ globalThis.onRenderPage = function (zoom) {
         renderPage(channel.getPage(), zoom, false);
     }
 };
+
+guardSelection(document);
 
 globalThis.isTextSelected = function () {
     return globalThis.getSelection().toString() !== "";

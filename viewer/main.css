@@ -88,3 +88,12 @@ html.reading-paper #content {
     background: rgba(255, 214, 10, 0.38);
     border-radius: 3px;
 }
+
+/* Selection: spans keep their reading direction (Arabic lines select right to left), and a selection
+   can start and end on any span. */
+.textLayer :is(span) {
+    unicode-bidi: plaintext;
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: none;
+}
