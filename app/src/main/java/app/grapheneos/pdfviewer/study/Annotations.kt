@@ -110,7 +110,7 @@ class NotesController(context: Context) {
         _notes.value = info?.let { store.load(it.key).copy(name = it.name) } ?: DocNotes()
     }
 
-    private fun update(change: (DocNotes) -> DocNotes) = synchronized(lock) {
+    private fun update(change: (DocNotes) -> DocNotes): Unit = synchronized(lock) {
         val current = key ?: return
         val updated = change(_notes.value).copy(updated = System.currentTimeMillis())
         _notes.value = updated

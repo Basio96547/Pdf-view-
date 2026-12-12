@@ -303,7 +303,7 @@ object NeuralVoice {
         loadedFrom = null
     }
 
-    private fun ensureWorker() = synchronized(lock) {
+    private fun ensureWorker(): Unit = synchronized(lock) {
         if (worker?.isAlive == true) return
         worker = Thread({ run() }, "neural-voice").apply {
             isDaemon = true
