@@ -1,5 +1,7 @@
 import java.io.FileInputStream
 import java.util.Properties
+import java.net.URI
+import java.security.MessageDigest
 import org.apache.tools.ant.taskdefs.condition.Os
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -149,13 +151,13 @@ val sherpaOnnxVersion = "1.13.8"
 val sherpaOnnxSha256 = "633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96"
 val sherpaOnnxAar: File = run {
     val file = rootProject.layout.projectDirectory.file(".gradle/deps/sherpa-onnx-$sherpaOnnxVersion.aar").asFile
-    fun sha256(f: File): String = java.security.MessageDigest.getInstance("SHA-256")
+    fun sha256(f: File): String = MessageDigest.getInstance("SHA-256")
         .digest(f.readBytes()).joinToString("") { "%02x".format(it) }
     if (!file.exists() || sha256(file) != sherpaOnnxSha256) {
         file.parentFile.mkdirs()
         val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar"
         val temp = File(file.parentFile, file.name + ".part")
-        java.net.URI(url).toURL().openStream().use { input -> temp.outputStream().use { input.copyTo(it) } }
+        URI(url).toURL().openStream().use { input -> temp.outputStream().use { input.copyTo(it) } }
         check(sha256(temp) == sherpaOnnxSha256) { "sherpa-onnx AAR checksum mismatch" }
         temp.renameTo(file)
     }
