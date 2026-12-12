@@ -117,6 +117,12 @@
     <string name="ai_use_gpu_running">يعمل على %1$s</string>
     <string name="ai_gpu_limit">حد استخدام كرت الشاشة</string>
     <string name="ai_gpu_limit_hint">يرتاح كرت الشاشة بين الخطوات فيعمل بتردد أقل ويبقى بارداً. في S25 Ultra نسبة 85% تعادل نحو 1000 ميغاهرتز. يسري على نماذج GGUF.</string>
+    <string name="ai_asleep">نائم</string>
+    <string name="ai_sleep">وضع السكون</string>
+    <string name="ai_sleep_hint">يخرج النموذج من الذاكرة بعد دقيقة هدوء ويستيقظ عند سؤالك، فلا يعمل إلا وقت الإجابة. الاستيقاظ يأخذ بضع ثوانٍ.</string>
+    <string name="ai_context">طول السياق</string>
+    <string name="ai_context_hint">كم نصاً يقرأ النموذج دفعة واحدة. الطويل يتسع لمحاضرة كاملة لكنه يأخذ ذاكرة ووقتاً أكثر، ويصغر وحده إن ضاقت الذاكرة.</string>
+    <string name="ai_context_reduced">سمحت الذاكرة بـ %1$s لهذا النموذج.</string>
     <string name="ai_model_not_loaded">غير محمّل</string>
     <string name="ai_model_error">تعذّر تحميل النموذج: %1$s</string>
     <string name="ai_tool_explain">شرح الصفحة</string>

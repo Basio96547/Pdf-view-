@@ -114,6 +114,12 @@
     <string name="ai_use_gpu_running">Running on %1$s</string>
     <string name="ai_gpu_limit">GPU usage limit</string>
     <string name="ai_gpu_limit_hint">The GPU rests between steps so it runs at lower clocks and stays cool. On the S25 Ultra 85% is about 1000 MHz. Applies to GGUF models.</string>
+    <string name="ai_asleep">asleep</string>
+    <string name="ai_sleep">Sleep mode</string>
+    <string name="ai_sleep_hint">The model leaves memory after a quiet minute and wakes up when you ask, so it only runs while answering. Waking takes a few seconds.</string>
+    <string name="ai_context">Context length</string>
+    <string name="ai_context_hint">How much text the model reads at once. Long fits a whole lecture but takes more memory and time; it shrinks on its own if memory is short.</string>
+    <string name="ai_context_reduced">Memory allowed %1$s for this model.</string>
     <string name="ai_model_not_loaded">Not loaded</string>
     <string name="ai_model_error">Could not load the model: %1$s</string>
     <string name="ai_tool_explain">Explain this page</string>

@@ -43,6 +43,9 @@ public:
     // clocks and cooler, which apps cannot set directly.
     void set_gpu_limit(int percent) { gpu_limit_.store(percent < 10 ? 10 : (percent > 100 ? 100 : percent)); }
 
+    // Context size of the loaded model in tokens (may be less than asked when memory is short).
+    int context_size() const { return context_ == nullptr ? 0 : static_cast<int>(llama_n_ctx(context_)); }
+
     // The GPU the loaded model runs on, or "" when it runs on the CPU.
     std::string gpu_name() const { return gpu_name_; }
 

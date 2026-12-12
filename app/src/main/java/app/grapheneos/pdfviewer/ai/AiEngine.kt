@@ -11,7 +11,12 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,8 +35,18 @@ class Prompt(val text: String, val image: ByteArray? = null)
 sealed interface EngineState {
     data object Unloaded : EngineState
     data object Loading : EngineState
-    /** [gpu] names the GPU the model runs on, or is null when it runs on the CPU. */
-    data class Ready(val modelName: String, val supportsImages: Boolean, val gpu: String? = null) : EngineState
+    /**
+     * A model is chosen and answers questions. [gpu] names the GPU it runs on (null on the CPU),
+     * [contextTokens] is how much text it takes in at once, and [asleep] means it is out of memory
+     * until the next question wakes it.
+     */
+    data class Ready(
+        val modelName: String,
+        val supportsImages: Boolean,
+        val gpu: String? = null,
+        val contextTokens: Int = AiEngine.DEFAULT_CONTEXT,
+        val asleep: Boolean = false
+    ) : EngineState
     data class Error(val message: String) : EngineState
 }
 
@@ -39,6 +54,9 @@ sealed interface EngineState {
  * Process-wide wrapper around the loaded model: a LiteRT-LM [Engine], or a GGUF model run by
  * llama.cpp ([LlamaBridge]). Only one model is loaded at a time because on-device models take
  * gigabytes of memory.
+ *
+ * Sleep mode: a model that has not answered for [IDLE_MILLIS] is taken out of memory (it stops
+ * using the processor, GPU and RAM) and is loaded again by the next question.
  */
 object AiEngine {
     private val mutex = Mutex()
@@ -53,16 +71,28 @@ object AiEngine {
     /** How much of a GGUF model has loaded (0 to 1), or null when unknown or not loading. */
     val loadProgress: StateFlow<Float?> = _loadProgress.asStateFlow()
 
+    /** True while a model is chosen, awake or asleep: a question wakes a sleeping model. */
     val isReady: Boolean get() = _state.value is EngineState.Ready
 
+    val supportsImages: Boolean get() = (_state.value as? EngineState.Ready)?.supportsImages == true
+
+    /** Context of the current model in tokens. */
+    val contextTokens: Int get() = (_state.value as? EngineState.Ready)?.contextTokens ?: DEFAULT_CONTEXT
+
+    // Settings.
     private const val PREFS = "ai_prefs"
     private const val KEY_GPU = "use_gpu"
-
-    /** Whether models run on the GPU when the phone has a usable one (on by default). */
-    fun useGpu(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_GPU, true)
-
     private const val KEY_GPU_LIMIT = "gpu_limit"
+    private const val KEY_SLEEP = "sleep"
+    private const val KEY_CONTEXT = "context_tokens"
+
+    const val DEFAULT_CONTEXT = 8192
+
+    /** Context sizes to choose from; a long one fits whole lectures but takes more memory. */
+    val CONTEXT_CHOICES = listOf(8192, 16384, 32768)
+
+    /** A sleeping model is loaded again on the next question; one minute keeps follow-ups quick. */
+    private const val IDLE_MILLIS = 60_000L
 
     /**
      * The choices for how busy the GPU may be, in percent. Apps cannot set GPU clocks; keeping the
@@ -71,86 +101,140 @@ object AiEngine {
      */
     val GPU_LIMITS = listOf(50, 70, 85, 100)
 
-    fun gpuLimit(context: Context): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_GPU_LIMIT, 85)
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Whether models run on the GPU when the phone has a usable one (on by default). */
+    fun useGpu(context: Context): Boolean = prefs(context).getBoolean(KEY_GPU, true)
+
+    fun setUseGpu(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_GPU, enabled).apply()
+    }
+
+    fun gpuLimit(context: Context): Int = prefs(context).getInt(KEY_GPU_LIMIT, 85)
 
     fun setGpuLimit(context: Context, percent: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_GPU_LIMIT, percent).apply()
+        prefs(context).edit().putInt(KEY_GPU_LIMIT, percent).apply()
         LlamaBridge.setGpuLimit(percent)
     }
 
-    fun setUseGpu(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_GPU, enabled).apply()
+    /** Whether an idle model leaves memory until the next question (on by default). */
+    fun sleepEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_SLEEP, true)
+
+    fun setSleepEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SLEEP, enabled).apply()
+        if (enabled) scheduleSleep() else sleepJob?.cancel()
     }
-    val supportsImages: Boolean get() = (_state.value as? EngineState.Ready)?.supportsImages == true
+
+    /** The context size asked for, in tokens (long by default; less is used when memory is short). */
+    fun contextSetting(context: Context): Int = prefs(context).getInt(KEY_CONTEXT, 32768)
+
+    fun setContextSetting(context: Context, tokens: Int) {
+        prefs(context).edit().putInt(KEY_CONTEXT, tokens).apply()
+    }
+
+    // Sleep mode.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile
+    private var sleepJob: Job? = null
+    @Volatile
+    private var appContext: Context? = null
+    @Volatile
+    private var lastModel: InstalledModel? = null
+
+    private fun scheduleSleep() {
+        sleepJob?.cancel()
+        val context = appContext ?: return
+        if (!sleepEnabled(context)) return
+        sleepJob = scope.launch {
+            delay(IDLE_MILLIS)
+            mutex.withLock {
+                val ready = _state.value as? EngineState.Ready ?: return@withLock
+                if (ready.asleep) return@withLock
+                withContext(Dispatchers.IO) { closeEngine() }
+                _state.value = ready.copy(asleep = true)
+            }
+        }
+    }
 
     suspend fun load(context: Context, model: InstalledModel) {
-        val appContext = context.applicationContext
-        mutex.withLock {
-            _state.value = EngineState.Loading
-            withContext(Dispatchers.IO) {
-                closeEngine()
-                if (model.kind == ModelKind.Gguf) {
-                    _loadProgress.value = 0f
-                    if (LlamaBridge.init(appContext)) LlamaBridge.setGpuLimit(gpuLimit(appContext))
-                    val error = LlamaBridge.load(appContext, model.file.path, useGpu(appContext)) {
-                        _loadProgress.value = it
-                    }
-                    _loadProgress.value = null
-                    if (error == null) {
-                        llamaLoaded = true
-                        _state.value = EngineState.Ready(model.name, supportsImages = false, gpu = LlamaBridge.gpuName())
-                    } else {
-                        _state.value = EngineState.Error(error)
-                    }
-                    return@withContext
+        val app = context.applicationContext
+        appContext = app
+        lastModel = model
+        sleepJob?.cancel()
+        mutex.withLock { loadLocked(app, model) }
+        scheduleSleep()
+    }
+
+    /** Loads [model]; the caller holds [mutex]. */
+    private suspend fun loadLocked(appContext: Context, model: InstalledModel) {
+        _state.value = EngineState.Loading
+        withContext(Dispatchers.IO) {
+            closeEngine()
+            if (model.kind == ModelKind.Gguf) {
+                _loadProgress.value = 0f
+                if (LlamaBridge.init(appContext)) LlamaBridge.setGpuLimit(gpuLimit(appContext))
+                val error = LlamaBridge.load(
+                    appContext, model.file.path, useGpu(appContext), contextSetting(appContext)
+                ) { _loadProgress.value = it }
+                _loadProgress.value = null
+                if (error == null) {
+                    llamaLoaded = true
+                    _state.value = EngineState.Ready(
+                        model.name,
+                        supportsImages = false,
+                        gpu = LlamaBridge.gpuName(),
+                        contextTokens = LlamaBridge.contextSize().takeIf { it > 0 } ?: DEFAULT_CONTEXT
+                    )
+                } else {
+                    _state.value = EngineState.Error(error)
                 }
-                val cacheDir = appContext.cacheDir.path
-                try {
-                    // GPU first when allowed, then the CPU, which always works. Multimodal models
-                    // (for example Gemma 3n) can read images; others fall back to text only.
-                    val gpuFirst = useGpu(appContext)
-                    var loaded = false
-                    for (onGpu in if (gpuFirst) listOf(true, false) else listOf(false)) {
-                        val backend = { if (onGpu) Backend.GPU() else Backend.CPU() }
-                        val multimodal = tryCreate(
-                            EngineConfig(
-                                modelPath = model.file.path,
-                                backend = backend(),
-                                visionBackend = backend(),
-                                cacheDir = cacheDir
-                            )
+                return@withContext
+            }
+            val cacheDir = appContext.cacheDir.path
+            try {
+                // GPU first when allowed, then the CPU, which always works. Multimodal models
+                // (for example Gemma 3n) can read images; others fall back to text only.
+                val gpuFirst = useGpu(appContext)
+                var loaded = false
+                for (onGpu in if (gpuFirst) listOf(true, false) else listOf(false)) {
+                    val backend = { if (onGpu) Backend.GPU() else Backend.CPU() }
+                    val gpuName = if (onGpu) "GPU" else null
+                    val multimodal = tryCreate(
+                        EngineConfig(
+                            modelPath = model.file.path,
+                            backend = backend(),
+                            visionBackend = backend(),
+                            cacheDir = cacheDir
                         )
-                        val gpuName = if (onGpu) "GPU" else null
-                        if (multimodal != null) {
-                            engine = multimodal
-                            _state.value = EngineState.Ready(model.name, supportsImages = true, gpu = gpuName)
-                            loaded = true
-                            break
-                        }
-                        val textOnly = tryCreate(
-                            EngineConfig(modelPath = model.file.path, backend = backend(), cacheDir = cacheDir)
-                        )
-                        if (textOnly != null) {
-                            engine = textOnly
-                            _state.value = EngineState.Ready(model.name, supportsImages = false, gpu = gpuName)
-                            loaded = true
-                            break
-                        }
+                    )
+                    if (multimodal != null) {
+                        engine = multimodal
+                        _state.value = EngineState.Ready(model.name, supportsImages = true, gpu = gpuName)
+                        loaded = true
+                        break
                     }
-                    if (!loaded) {
-                        // Let the CPU engine report why it failed.
-                        val textOnly = Engine(
-                            EngineConfig(modelPath = model.file.path, backend = Backend.CPU(), cacheDir = cacheDir)
-                        )
-                        textOnly.initialize()
+                    val textOnly = tryCreate(
+                        EngineConfig(modelPath = model.file.path, backend = backend(), cacheDir = cacheDir)
+                    )
+                    if (textOnly != null) {
                         engine = textOnly
-                        _state.value = EngineState.Ready(model.name, supportsImages = false)
+                        _state.value = EngineState.Ready(model.name, supportsImages = false, gpu = gpuName)
+                        loaded = true
+                        break
                     }
-                } catch (e: Throwable) {
-                    closeEngine()
-                    _state.value = EngineState.Error(e.message ?: e.javaClass.simpleName)
                 }
+                if (!loaded) {
+                    // Let the CPU engine report why it failed.
+                    val textOnly = Engine(
+                        EngineConfig(modelPath = model.file.path, backend = Backend.CPU(), cacheDir = cacheDir)
+                    )
+                    textOnly.initialize()
+                    engine = textOnly
+                    _state.value = EngineState.Ready(model.name, supportsImages = false)
+                }
+            } catch (e: Throwable) {
+                closeEngine()
+                _state.value = EngineState.Error(e.message ?: e.javaClass.simpleName)
             }
         }
     }
@@ -167,6 +251,8 @@ object AiEngine {
     }
 
     suspend fun unload() {
+        sleepJob?.cancel()
+        lastModel = null
         mutex.withLock {
             withContext(Dispatchers.IO) { closeEngine() }
             _state.value = EngineState.Unloaded
@@ -182,26 +268,44 @@ object AiEngine {
         }
     }
 
-    /** Streams the model's answer to [prompt] as text chunks. One request runs at a time. */
+    /**
+     * Streams the model's answer to [prompt] as text chunks. One request runs at a time. A sleeping
+     * model is woken (loaded again) first, and goes back to sleep after a quiet minute.
+     */
     fun generate(prompt: Prompt, temperature: Double = 0.4): Flow<String> = flow {
-        mutex.withLock {
-            if (llamaLoaded) {
-                LlamaBridge.generate(prompt.text, temperature.toFloat()).collect { emit(it) }
-                return@withLock
+        sleepJob?.cancel()
+        try {
+            mutex.withLock {
+                val ready = _state.value as? EngineState.Ready
+                if (ready?.asleep == true) {
+                    val context = appContext
+                    val model = lastModel
+                    if (context == null || model == null) throw IllegalStateException("No model is loaded")
+                    loadLocked(context, model)
+                    if (_state.value !is EngineState.Ready) {
+                        throw IllegalStateException((_state.value as? EngineState.Error)?.message ?: "The model could not wake up")
+                    }
+                }
+                if (llamaLoaded) {
+                    LlamaBridge.generate(prompt.text, temperature.toFloat()).collect { emit(it) }
+                    return@withLock
+                }
+                val active = engine ?: throw IllegalStateException("No model is loaded")
+                val image = prompt.image
+                val contents = if (image != null) {
+                    Contents.of(Content.ImageBytes(image), Content.Text(prompt.text))
+                } else {
+                    Contents.of(prompt.text)
+                }
+                val config = ConversationConfig(
+                    samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature)
+                )
+                active.createConversation(config).use { conversation ->
+                    conversation.streamText(contents).collect { emit(it) }
+                }
             }
-            val active = engine ?: throw IllegalStateException("No model is loaded")
-            val image = prompt.image
-            val contents = if (image != null) {
-                Contents.of(Content.ImageBytes(image), Content.Text(prompt.text))
-            } else {
-                Contents.of(prompt.text)
-            }
-            val config = ConversationConfig(
-                samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature)
-            )
-            active.createConversation(config).use { conversation ->
-                conversation.streamText(contents).collect { emit(it) }
-            }
+        } finally {
+            scheduleSleep()
         }
     }.flowOn(Dispatchers.Default)
 }

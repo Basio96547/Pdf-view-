@@ -285,6 +285,8 @@ private fun ModelPill(viewModel: AiViewModel) {
     val autoTashkeel by viewModel.autoTashkeel.collectAsStateWithLifecycle()
     val useGpu by viewModel.useGpu.collectAsStateWithLifecycle()
     val gpuLimit by viewModel.gpuLimit.collectAsStateWithLifecycle()
+    val sleepEnabled by viewModel.sleepEnabled.collectAsStateWithLifecycle()
+    val contextSetting by viewModel.contextSetting.collectAsStateWithLifecycle()
     val loadProgress by viewModel.loadProgress.collectAsStateWithLifecycle()
     var expanded by rememberSaveable { mutableStateOf(false) }
     val style = glassStyle()
@@ -311,7 +313,13 @@ private fun ModelPill(viewModel: AiViewModel) {
         is EngineState.Ready -> stringResource(
             if (s.supportsImages) R.string.ai_model_ready_images else R.string.ai_model_ready,
             s.modelName
-        ) + " · " + stringResource(if (s.gpu != null) R.string.ai_on_gpu else R.string.ai_on_cpu)
+        ) + " · " + stringResource(
+            when {
+                s.asleep -> R.string.ai_asleep
+                s.gpu != null -> R.string.ai_on_gpu
+                else -> R.string.ai_on_cpu
+            }
+        )
         is EngineState.Error -> stringResource(R.string.ai_model_error, s.message)
     }
 
@@ -462,6 +470,51 @@ private fun ModelPill(viewModel: AiViewModel) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                    }
+                    if (models.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.ai_sleep), style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    stringResource(R.string.ai_sleep_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = sleepEnabled,
+                                onCheckedChange = viewModel::setSleepEnabled,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = if (style.dark) Color.Black else Color.White,
+                                    checkedTrackColor = style.ink
+                                )
+                            )
+                        }
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+                        ) {
+                            Text(stringResource(R.string.ai_context), style = MaterialTheme.typography.bodyMedium)
+                            GlassSegmented(
+                                options = AiEngine.CONTEXT_CHOICES.map { it to "${it / 1024}K" },
+                                selected = contextSetting,
+                                onSelect = viewModel::setContextSetting,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            val actual = (state as? EngineState.Ready)?.contextTokens
+                            Text(
+                                if (actual != null && actual < contextSetting && (state as? EngineState.Ready)?.asleep == false) {
+                                    stringResource(R.string.ai_context_reduced, "${actual / 1024}K")
+                                } else {
+                                    stringResource(R.string.ai_context_hint)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     speechModel?.let { speech ->

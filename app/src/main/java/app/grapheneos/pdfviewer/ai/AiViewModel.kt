@@ -122,6 +122,24 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         if (AiEngine.isReady) loadActiveModel()
     }
 
+    /** Whether an idle model leaves memory until the next question. */
+    private val _sleepEnabled = MutableStateFlow(AiEngine.sleepEnabled(app))
+    val sleepEnabled: StateFlow<Boolean> = _sleepEnabled.asStateFlow()
+    fun setSleepEnabled(enabled: Boolean) {
+        AiEngine.setSleepEnabled(app, enabled)
+        _sleepEnabled.value = enabled
+    }
+
+    /** Context size asked for, in tokens; an awake model is loaded again with it. */
+    private val _contextSetting = MutableStateFlow(AiEngine.contextSetting(app))
+    val contextSetting: StateFlow<Int> = _contextSetting.asStateFlow()
+    fun setContextSetting(tokens: Int) {
+        AiEngine.setContextSetting(app, tokens)
+        _contextSetting.value = tokens
+        val ready = AiEngine.state.value as? EngineState.Ready
+        if (ready != null && !ready.asleep) loadActiveModel()
+    }
+
     /** How busy the GPU may be, in percent (see [AiEngine.GPU_LIMITS]); applies at once. */
     private val _gpuLimit = MutableStateFlow(AiEngine.gpuLimit(app))
     val gpuLimit: StateFlow<Int> = _gpuLimit.asStateFlow()

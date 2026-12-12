@@ -93,3 +93,8 @@ extern "C" JNIEXPORT void JNICALL
 Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeSetGpuLimit(JNIEnv * /*env*/, jobject /*this*/, jint percent) {
     g_engine.set_gpu_limit(percent);
 }
+
+extern "C" JNIEXPORT jint JNICALL
+Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeContextSize(JNIEnv * /*env*/, jobject /*this*/) {
+    return g_engine.context_size();
+}

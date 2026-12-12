@@ -22,7 +22,7 @@ internal object LlamaBridge {
     private const val PROMPT_TOO_LONG = 2
     private const val CANCELLED = 4
 
-    /** Context size in tokens: a page or condensed document plus the answer (8-bit cache). */
+    /** Default context size in tokens: a page or condensed document plus the answer (8-bit cache). */
     const val CONTEXT_TOKENS = 8192
     private const val MAX_ANSWER_TOKENS = 1536
 
@@ -53,9 +53,15 @@ internal object LlamaBridge {
     }
 
     /** Loads the model, replacing any loaded one. Blocking; returns an error message or null. */
-    fun load(context: Context, path: String, useGpu: Boolean, onProgress: (Float) -> Unit = {}): String? {
+    fun load(
+        context: Context,
+        path: String,
+        useGpu: Boolean,
+        contextTokens: Int = CONTEXT_TOKENS,
+        onProgress: (Float) -> Unit = {}
+    ): String? {
         if (!init(context)) return "llama.cpp is not available on this device"
-        return when (nativeLoad(path, CONTEXT_TOKENS, useGpu, ProgressListener(onProgress))) {
+        return when (nativeLoad(path, contextTokens, useGpu, ProgressListener(onProgress))) {
             OK -> null
             1 -> "Could not read the GGUF model"
             else -> "Not enough memory for the model"
@@ -69,6 +75,9 @@ internal object LlamaBridge {
     fun setGpuLimit(percent: Int) {
         if (available == true) nativeSetGpuLimit(percent)
     }
+
+    /** Context size of the loaded model in tokens, or 0 when none is loaded. */
+    fun contextSize(): Int = if (available == true) nativeContextSize() else 0
 
     fun unload() {
         if (available == true) nativeUnload()
@@ -95,6 +104,7 @@ internal object LlamaBridge {
         listener: ProgressListener
     ): Int
     private external fun nativeGpuName(): String
+    private external fun nativeContextSize(): Int
     private external fun nativeSetGpuLimit(percent: Int)
     private external fun nativeGenerate(
         prompt: String,

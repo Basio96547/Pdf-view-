@@ -72,6 +72,10 @@ npm test
   models run on the GPU when the phone has a usable OpenCL driver and fall back to the CPU otherwise
   (switch in the AI panel). On the GPU the prompt is processed in small steps and only half the fast
   cores are used, so the GPU still has room to draw the screen and scrolling stays smooth.
+  A GPU usage limit (50–100%, 85% by default) idles the GPU between steps so it keeps lower clocks.
+  *Sleep mode* takes an idle model out of memory after a quiet minute and loads it again on the next
+  question, so it only runs while answering. The context is 8K, 16K or 32K tokens (32K by default,
+  halved automatically when memory is short), and the text sent to the model grows with it.
   The JNI glue is `llm_jni.cpp` and `whisper_bridge.cpp`.
 - **Full screen and margins**: tapping the page hides the toolbar and the system bars; *Trim white margins*
   under *Reading mode* crops empty page edges so the content fills the screen (`viewer/js/trim.js`).

@@ -16,6 +16,8 @@ constexpr int BATCH_SIZE = 512;
 // On the GPU the prompt is processed in smaller steps: the GPU also draws the screen, and short
 // bursts leave it room for every frame, so scrolling and animations stay smooth while it works.
 constexpr int GPU_UBATCH_SIZE = 128;
+// The smallest context worth running: a page and a short answer.
+constexpr int MIN_CONTEXT = 4096;
 
 // The first GPU device ggml registered (OpenCL), or null when there is none.
 ggml_backend_dev_t find_gpu() {
@@ -92,21 +94,27 @@ LoadStatus LlmEngine::load(const std::string &path, int context_tokens, bool use
         const int threads = on_gpu ? std::max(2, fast / 2) : fast;
         llama_context_params params = llama_context_default_params();
         const int trained = llama_model_n_ctx_train(model_);
-        params.n_ctx = static_cast<uint32_t>(trained > 0 ? std::min(context_tokens, trained) : context_tokens);
+        int n_ctx = trained > 0 ? std::min(context_tokens, trained) : context_tokens;
         params.n_batch = BATCH_SIZE;
         params.n_ubatch = on_gpu ? GPU_UBATCH_SIZE : BATCH_SIZE;
         params.n_threads = threads;
         params.n_threads_batch = threads;
         // Flash attention lets the cache be stored in 8 bits: half the memory, so longer pages fit.
         params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
-        params.type_k = GGML_TYPE_Q8_0;
-        params.type_v = GGML_TYPE_Q8_0;
-        context_ = llama_init_from_model(model_, params);
-        if (context_ == nullptr) {
-            // Some models (and GPUs) do not support a quantized cache; retry with the default one.
-            params.type_k = GGML_TYPE_F16;
-            params.type_v = GGML_TYPE_F16;
+        // A long context needs a large cache; when it does not fit in memory, halve it and try again.
+        while (context_ == nullptr) {
+            params.n_ctx = static_cast<uint32_t>(n_ctx);
+            params.type_k = GGML_TYPE_Q8_0;
+            params.type_v = GGML_TYPE_Q8_0;
             context_ = llama_init_from_model(model_, params);
+            if (context_ == nullptr) {
+                // Some models (and GPUs) do not support a quantized cache; retry with the default one.
+                params.type_k = GGML_TYPE_F16;
+                params.type_v = GGML_TYPE_F16;
+                context_ = llama_init_from_model(model_, params);
+            }
+            if (context_ != nullptr || n_ctx <= MIN_CONTEXT) break;
+            n_ctx = std::max(MIN_CONTEXT, n_ctx / 2);
         }
         return context_ == nullptr ? LoadStatus::NoContext : LoadStatus::Ok;
     };
