@@ -39,7 +39,9 @@ class PdfViewer : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         var initialMimeError = false
-        if (savedInstanceState == null && intent.action == Intent.ACTION_VIEW) {
+        if (savedInstanceState == null &&
+            (intent.action == Intent.ACTION_VIEW || intent.action == Intent.ACTION_SEND)
+        ) {
             val type = intent.type
             if (type != null && type != PDF_MIME) {
                 initialMimeError = true
@@ -47,7 +49,14 @@ class PdfViewer : ComponentActivity() {
                 if (type == null) {
                     Log.w(TAG, "MIME type is null, but we'll try to load it anyway")
                 }
-                viewModel.setUri(intent.data)
+                viewModel.setUri(
+                    if (intent.action == Intent.ACTION_SEND) {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri
+                    } else {
+                        intent.data
+                    }
+                )
                 viewModel.resetDocumentState()
                 viewModel.identifyDocument(intent.getIntExtra(EXTRA_PAGE, 0).takeIf { it > 0 })
             }

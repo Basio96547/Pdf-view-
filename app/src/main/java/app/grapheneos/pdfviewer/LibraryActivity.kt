@@ -14,14 +14,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.lifecycleScope
 import android.widget.Toast
-import app.grapheneos.pdfviewer.ai.DeckStore
 import app.grapheneos.pdfviewer.library.LibraryMenuItem
 import app.grapheneos.pdfviewer.library.ReminderDialog
 import app.grapheneos.pdfviewer.study.ReviewReminder
@@ -68,11 +66,6 @@ class LibraryActivity : ComponentActivity() {
             if (!granted) toast(getString(R.string.reminder_permission_denied))
         }
 
-    private val exportAnki =
-        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-            if (uri != null) writeTo(uri, R.string.export_anki_done) { StudyBackup.ankiText(DeckStore(this).all()) }
-        }
-
     private val exportBackup =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri != null) writeTo(uri, R.string.backup_done) { StudyBackup.export(this) }
@@ -111,9 +104,6 @@ class LibraryActivity : ComponentActivity() {
                         LibraryMenuItem(getString(R.string.menu_review), Icons.Outlined.Style) { openReview() },
                         LibraryMenuItem(getString(R.string.menu_reminder), Icons.Outlined.NotificationsActive) {
                             showReminder = true
-                        },
-                        LibraryMenuItem(getString(R.string.menu_export_anki), Icons.Outlined.FileDownload) {
-                            exportAnki.launch("pdfviewer-anki-${today()}.txt")
                         },
                         LibraryMenuItem(getString(R.string.menu_backup), Icons.Outlined.Backup) {
                             exportBackup.launch("pdfviewer-backup-${today()}.json")

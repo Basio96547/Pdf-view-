@@ -237,10 +237,8 @@
     </plurals>
     <string name="menu_review">Review flashcards</string>
     <string name="menu_reminder">Daily reminder</string>
-    <string name="menu_export_anki">Export to Anki</string>
     <string name="menu_backup">Back up notes and cards</string>
     <string name="menu_restore">Restore a backup</string>
-    <string name="export_anki_done">Saved. In Anki choose File → Import.</string>
     <string name="backup_done">Backup saved</string>
     <string name="export_failed">Could not save the file</string>
     <string name="restore_done">Restored: %1$d new cards, notes of %2$d lectures</string>

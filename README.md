@@ -86,7 +86,7 @@ npm test
     read and offers speeds from 0.75× to 2×.
   - The reader opens where you stopped; the library shows how far each lecture has been read.
   - A quiz question answered wrongly becomes a flashcard. Daily review reminder, a home screen widget
-    with the cards due, export to Anki and a JSON backup / restore of cards, notes and progress.
+    with the cards due, a JSON backup / restore of cards, notes and progress.
 - **Installable neural voice**: reading aloud and listen mode can use a Piper / VITS voice installed
   from the phone's storage (a sherpa-onnx voice archive, `.tar.bz2` or `.zip`), run fully offline with
   [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 1.13.8 (Apache-2.0, the last release with espeak-ng).

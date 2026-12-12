@@ -248,10 +248,8 @@
     </plurals>
     <string name="menu_review">مراجعة البطاقات</string>
     <string name="menu_reminder">تذكير يومي</string>
-    <string name="menu_export_anki">تصدير إلى Anki</string>
     <string name="menu_backup">نسخ احتياطي للملاحظات والبطاقات</string>
     <string name="menu_restore">استعادة نسخة احتياطية</string>
-    <string name="export_anki_done">تم الحفظ. في Anki اختر ملف ← استيراد.</string>
     <string name="backup_done">حُفظت النسخة الاحتياطية</string>
     <string name="export_failed">تعذّر حفظ الملف</string>
     <string name="restore_done">تمت الاستعادة: %1$d بطاقة جديدة، وملاحظات %2$d محاضرة</string>

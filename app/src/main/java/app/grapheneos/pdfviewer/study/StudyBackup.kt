@@ -75,26 +75,4 @@ object StudyBackup {
         ReadingProgress.restoreAll(context, newer)
         return RestoreSummary(cards, documents)
     }
-
-    /**
-     * The deck as an Anki text import: front, back and tags separated by tabs, line breaks as
-     * `<br>`. Anki reads the header lines and sets the columns itself.
-     */
-    fun ankiText(cards: List<Flashcard>): String = buildString {
-        append("#separator:tab\n#html:true\n#tags column:3\n")
-        for (card in cards) {
-            append(ankiField(card.front)).append('\t')
-            append(ankiField(card.back)).append('\t')
-            append(if (card.tag.isEmpty()) "pdfviewer" else "pdfviewer ${card.tag}")
-            append('\n')
-        }
-    }
-
-    internal fun ankiField(text: String): String = text.trim()
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\t", " ")
-        .replace("\r\n", "\n")
-        .replace("\n", "<br>")
 }
