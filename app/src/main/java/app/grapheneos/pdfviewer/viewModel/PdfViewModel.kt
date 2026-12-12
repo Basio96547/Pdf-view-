@@ -257,12 +257,30 @@ class PdfViewModel(
      */
     fun identifyDocument(startPage: Int? = null) {
         val current = uri.value
-        val info = current?.let { DocKey.info(getApplication(), it) }
-        docInfo = info
-        notes.open(info)
-        pagesTextCache = null
-        val resume = startPage ?: info?.let { ReadingProgress.get(getApplication(), it.key)?.page }
-        if (resume != null && resume > 1) setPage(resume)
+        val generation = ++identifyGeneration
+        // The provider can be slow (cloud storage), so it is asked off the main thread. The page
+        // the viewer asks for waits for this (see [awaitIdentified]).
+        identifyJob = viewModelScope.launch {
+            val (info, resume) = withContext(Dispatchers.IO) {
+                val found = current?.let { DocKey.info(getApplication(), it) }
+                found to (startPage ?: found?.let { ReadingProgress.get(getApplication(), it.key)?.page })
+            }
+            // Another document was opened meanwhile: this answer is for the old one.
+            if (generation != identifyGeneration) return@launch
+            docInfo = info
+            notes.open(info)
+            pagesTextCache = null
+            if (resume != null && resume > 1) setPage(resume)
+        }
+    }
+
+    @Volatile private var identifyGeneration = 0
+    @Volatile private var identifyJob: Job? = null
+
+    /** Waits (on a background thread) until the open document is identified, at most [millis]. */
+    fun awaitIdentified(millis: Long = 3_000L) {
+        val job = identifyJob ?: return
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(millis) { job.join() } }
     }
 
     /** Text of every page, read once per document (for questions about the whole lecture). */
@@ -411,6 +429,8 @@ class PdfViewModel(
 
     fun resetDocumentState() {
         // Forget the old document first, so its remembered page is not overwritten with page 1.
+        identifyGeneration++
+        identifyJob?.cancel()
         docInfo = null
         setPage(1)
         _numPages.value = 0

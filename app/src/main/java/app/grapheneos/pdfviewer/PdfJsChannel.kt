@@ -24,6 +24,8 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
     /** The page to show; a remembered page beyond the end of the document falls back to page 1. */
     @JavascriptInterface
     fun getPage(): Int {
+        // Runs on a background thread: wait for the remembered page to be looked up.
+        viewModel.awaitIdentified()
         val page = viewModel.page.value
         val pages = viewModel.numPages.value
         return if (pages > 0 && page > pages) 1 else page.coerceAtLeast(1)
