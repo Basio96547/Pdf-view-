@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   apk:
@@ -32,3 +32,14 @@ jobs:
           name: pdf-viewer-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Publish APK as a release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/ccr-e9b36dd0-lyafn1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/*.apk pdf-viewer-debug.apk
+          gh release delete latest-debug --cleanup-tag --yes || true
+          gh release create latest-debug pdf-viewer-debug.apk \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Latest debug build" \
+            --notes "Debug APK built from $GITHUB_SHA"
