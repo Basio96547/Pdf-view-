@@ -68,6 +68,10 @@ npm test
   kernels) and loads the fastest one the phone supports at run time. `llm_engine.cpp` keeps the model's
   cache between questions (only the new part of a prompt is processed), stores it in 8 bits when flash
   attention is available, uses the model's own chat template, and runs on the phone's fast cores.
+  On arm64 it also builds llama.cpp's OpenCL backend (Adreno-optimised kernels): GGUF and LiteRT-LM
+  models run on the GPU when the phone has a usable OpenCL driver and fall back to the CPU otherwise
+  (switch in the AI panel). On the GPU the prompt is processed in small steps and only half the fast
+  cores are used, so the GPU still has room to draw the screen and scrolling stays smooth.
   The JNI glue is `llm_jni.cpp` and `whisper_bridge.cpp`.
 - **Full screen and margins**: tapping the page hides the toolbar and the system bars; *Trim white margins*
   under *Reading mode* crops empty page edges so the content fills the screen (`viewer/js/trim.js`).

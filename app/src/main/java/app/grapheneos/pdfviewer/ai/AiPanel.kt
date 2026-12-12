@@ -283,6 +283,7 @@ private fun ModelPill(viewModel: AiViewModel) {
     val speechModel by viewModel.speechModel.collectAsStateWithLifecycle()
     val voice by viewModel.voice.collectAsStateWithLifecycle()
     val autoTashkeel by viewModel.autoTashkeel.collectAsStateWithLifecycle()
+    val useGpu by viewModel.useGpu.collectAsStateWithLifecycle()
     val loadProgress by viewModel.loadProgress.collectAsStateWithLifecycle()
     var expanded by rememberSaveable { mutableStateOf(false) }
     val style = glassStyle()
@@ -309,7 +310,7 @@ private fun ModelPill(viewModel: AiViewModel) {
         is EngineState.Ready -> stringResource(
             if (s.supportsImages) R.string.ai_model_ready_images else R.string.ai_model_ready,
             s.modelName
-        )
+        ) + " · " + stringResource(if (s.gpu != null) R.string.ai_on_gpu else R.string.ai_on_cpu)
         is EngineState.Error -> stringResource(R.string.ai_model_error, s.message)
     }
 
@@ -416,6 +417,31 @@ private fun ModelPill(viewModel: AiViewModel) {
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                    }
+                    if (models.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.ai_use_gpu), style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    (state as? EngineState.Ready)?.gpu
+                                        ?.let { stringResource(R.string.ai_use_gpu_running, it) }
+                                        ?: stringResource(R.string.ai_use_gpu_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = useGpu,
+                                onCheckedChange = viewModel::setUseGpu,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = if (style.dark) Color.Black else Color.White,
+                                    checkedTrackColor = style.ink
+                                )
+                            )
                         }
                     }
                     speechModel?.let { speech ->

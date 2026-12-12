@@ -33,7 +33,13 @@ public:
     ~LlmEngine();
 
     // Loads the model, replacing the current one. [progress] gets 0..1 and may return false to stop.
-    LoadStatus load(const std::string &path, int context_tokens, const std::function<bool(float)> &progress);
+    // With [use_gpu] the layers go to the GPU when the phone has one ggml can use (OpenCL), and the
+    // model falls back to the CPU when that fails.
+    LoadStatus load(const std::string &path, int context_tokens, bool use_gpu,
+                    const std::function<bool(float)> &progress);
+
+    // The GPU the loaded model runs on, or "" when it runs on the CPU.
+    std::string gpu_name() const { return gpu_name_; }
 
     // Streams the answer as pieces that always end on a complete UTF-8 character. [on_text]
     // returns false to stop.
@@ -54,6 +60,7 @@ private:
     common_chat_templates_ptr templates_;
     // Tokens currently held in the key-value cache (sequence 0).
     llama_tokens cached_;
+    std::string gpu_name_;
     std::atomic<bool> cancel_{false};
 };
 

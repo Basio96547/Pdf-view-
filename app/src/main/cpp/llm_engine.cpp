@@ -11,6 +11,19 @@ namespace pdfai {
 namespace {
 
 constexpr int BATCH_SIZE = 512;
+// On the GPU the prompt is processed in smaller steps: the GPU also draws the screen, and short
+// bursts leave it room for every frame, so scrolling and animations stay smooth while it works.
+constexpr int GPU_UBATCH_SIZE = 128;
+
+// The first GPU device ggml registered (OpenCL), or null when there is none.
+ggml_backend_dev_t find_gpu() {
+    for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        const auto type = ggml_backend_dev_type(dev);
+        if (type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU) return dev;
+    }
+    return nullptr;
+}
 
 bool should_abort(void *data) { return static_cast<std::atomic<bool> *>(data)->load(); }
 
@@ -30,6 +43,7 @@ LlmEngine::~LlmEngine() { free_all(); }
 void LlmEngine::free_all() {
     templates_.reset();
     cached_.clear();
+    gpu_name_.clear();
     if (context_ != nullptr) {
         llama_free(context_);
         context_ = nullptr;
@@ -46,37 +60,68 @@ void LlmEngine::unload() {
     free_all();
 }
 
-LoadStatus LlmEngine::load(const std::string &path, int context_tokens,
+LoadStatus LlmEngine::load(const std::string &path, int context_tokens, bool use_gpu,
                            const std::function<bool(float)> &progress) {
     std::lock_guard<std::mutex> lock(mutex_);
     free_all();
 
+    ggml_backend_dev_t gpu = use_gpu ? find_gpu() : nullptr;
     ProgressAdapter adapter{&progress};
-    llama_model_params model_params = llama_model_default_params();
-    model_params.progress_callback = on_load_progress;
-    model_params.progress_callback_user_data = &adapter;
-    model_ = llama_model_load_from_file(path.c_str(), model_params);
-    if (model_ == nullptr) return LoadStatus::BadModel;
 
-    const int threads = fast_core_count();
-    llama_context_params params = llama_context_default_params();
-    const int trained = llama_model_n_ctx_train(model_);
-    params.n_ctx = static_cast<uint32_t>(trained > 0 ? std::min(context_tokens, trained) : context_tokens);
-    params.n_batch = BATCH_SIZE;
-    params.n_ubatch = BATCH_SIZE;
-    params.n_threads = threads;
-    params.n_threads_batch = threads;
-    // Flash attention lets the cache be stored in 8 bits: half the memory, so longer pages fit.
-    params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
-    params.type_k = GGML_TYPE_Q8_0;
-    params.type_v = GGML_TYPE_Q8_0;
-    context_ = llama_init_from_model(model_, params);
-    if (context_ == nullptr) {
-        // Some models do not support a quantized cache; retry with the default one.
-        params.type_k = GGML_TYPE_F16;
-        params.type_v = GGML_TYPE_F16;
+    // Tries one placement: every layer on the GPU, or all on the CPU.
+    auto try_load = [&](bool on_gpu) -> LoadStatus {
+        free_all();
+        llama_model_params model_params = llama_model_default_params();
+        model_params.progress_callback = on_load_progress;
+        model_params.progress_callback_user_data = &adapter;
+        ggml_backend_dev_t devices[] = {gpu, nullptr};
+        if (on_gpu) {
+            model_params.devices = devices;
+            model_params.n_gpu_layers = -1;
+        } else {
+            model_params.n_gpu_layers = 0;
+        }
+        model_ = llama_model_load_from_file(path.c_str(), model_params);
+        if (model_ == nullptr) return LoadStatus::BadModel;
+
+        // With the GPU doing the heavy work, fewer CPU threads are needed; the free cores keep
+        // the app responsive.
+        const int fast = fast_core_count();
+        const int threads = on_gpu ? std::max(2, fast / 2) : fast;
+        llama_context_params params = llama_context_default_params();
+        const int trained = llama_model_n_ctx_train(model_);
+        params.n_ctx = static_cast<uint32_t>(trained > 0 ? std::min(context_tokens, trained) : context_tokens);
+        params.n_batch = BATCH_SIZE;
+        params.n_ubatch = on_gpu ? GPU_UBATCH_SIZE : BATCH_SIZE;
+        params.n_threads = threads;
+        params.n_threads_batch = threads;
+        // Flash attention lets the cache be stored in 8 bits: half the memory, so longer pages fit.
+        params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
+        params.type_k = GGML_TYPE_Q8_0;
+        params.type_v = GGML_TYPE_Q8_0;
         context_ = llama_init_from_model(model_, params);
+        if (context_ == nullptr) {
+            // Some models (and GPUs) do not support a quantized cache; retry with the default one.
+            params.type_k = GGML_TYPE_F16;
+            params.type_v = GGML_TYPE_F16;
+            context_ = llama_init_from_model(model_, params);
+        }
+        return context_ == nullptr ? LoadStatus::NoContext : LoadStatus::Ok;
+    };
+
+    LoadStatus status = LoadStatus::BadModel;
+    if (gpu != nullptr) {
+        status = try_load(true);
+        if (status == LoadStatus::Ok) {
+            gpu_name_ = ggml_backend_dev_description(gpu);
+            if (gpu_name_.empty()) gpu_name_ = ggml_backend_dev_name(gpu);
+        }
     }
+    if (status != LoadStatus::Ok) {
+        // No GPU, or the model did not fit it: the CPU always works.
+        status = try_load(false);
+    }
+    if (status == LoadStatus::BadModel) return status;
     if (context_ == nullptr) {
         free_all();
         return LoadStatus::NoContext;

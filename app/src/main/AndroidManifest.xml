@@ -41,6 +41,10 @@
             android:supportsRtl="true"
             android:memtagMode="async"
             tools:targetApi="q">
+        <!-- The phone's own OpenCL driver, for running language models on the GPU (when present). -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+
         <activity android:name=".LibraryActivity"
                 android:exported="true">
             <intent-filter>

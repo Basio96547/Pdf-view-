@@ -54,6 +54,46 @@ FetchContent_Declare(
     GIT_TAG c331e9ca30b539cb5104150cabd654b6d6cd011c
     GIT_SUBMODULES ""
 )
+# GPU: llama.cpp's OpenCL backend, tuned for Adreno GPUs (Snapdragon phones). It is one more
+# libggml-opencl.so loaded at run time like the CPU variants; on a phone without OpenCL it simply
+# fails to load and the model runs on the CPU. The build links against the Khronos ICD loader, but
+# that library is left out of the APK: the phone's own /vendor libOpenCL.so is used (declared with
+# <uses-native-library> in the manifest).
+option(PDFAI_OPENCL "Build the OpenCL GPU backend" OFF)
+if (ANDROID_ABI STREQUAL "arm64-v8a")
+    set(PDFAI_OPENCL ON)
+endif ()
+if (PDFAI_OPENCL)
+    FetchContent_Declare(
+        openclheaders
+        GIT_REPOSITORY https://github.com/KhronosGroup/OpenCL-Headers.git
+        GIT_TAG 657b6d0f74eff94f31e567ab1f67159b0997048a # v2026.05.29
+    )
+    FetchContent_Declare(
+        openclicd
+        GIT_REPOSITORY https://github.com/KhronosGroup/OpenCL-ICD-Loader.git
+        GIT_TAG 9417a37f3b8cbf2421560724bae452d53ef01a31 # v2026.05.29
+    )
+    FetchContent_GetProperties(openclheaders)
+    if (NOT openclheaders_POPULATED)
+        FetchContent_Populate(openclheaders)
+    endif ()
+    set(OPENCL_ICD_LOADER_HEADERS_DIR "${openclheaders_SOURCE_DIR}" CACHE PATH "" FORCE)
+    set(OPENCL_ICD_LOADER_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    set(OPENCL_ICD_LOADER_BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+    set(ENABLE_OPENCL_LAYERINFO OFF CACHE BOOL "" FORCE)
+    set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(openclicd)
+    # Point FindOpenCL (used by ggml-opencl) at these headers and the loader target.
+    set(OpenCL_INCLUDE_DIR "${openclheaders_SOURCE_DIR}" CACHE PATH "" FORCE)
+    set(OpenCL_LIBRARY OpenCL CACHE STRING "" FORCE)
+    set(GGML_OPENCL ON CACHE BOOL "" FORCE)
+    set(GGML_OPENCL_EMBED_KERNELS ON CACHE BOOL "" FORCE)
+    set(GGML_OPENCL_USE_ADRENO_KERNELS ON CACHE BOOL "" FORCE)
+    set(GGML_OPENCL_USE_ADRENO_BIN_KERNELS OFF CACHE BOOL "" FORCE)
+    set(GGML_OPENCL_ADRENO_BIN_KERNELS_FETCH OFF CACHE BOOL "" FORCE)
+endif ()
+
 # llama.cpp first: whisper.cpp then reuses its ggml target instead of building its own.
 FetchContent_MakeAvailable(llama)
 FetchContent_MakeAvailable(whisper)
@@ -72,7 +112,11 @@ target_link_libraries(pdfwhisper PRIVATE whisper ggml ggml-base ${PLATFORM_LIBS}
 
 if (ANDROID)
     # 16 KB page alignment, required on newer Android versions.
-    foreach (target pdfllm pdfwhisper)
+    set(PDFAI_ALIGNED pdfllm pdfwhisper)
+    if (TARGET ggml-opencl)
+        list(APPEND PDFAI_ALIGNED ggml-opencl)
+    endif ()
+    foreach (target ${PDFAI_ALIGNED})
         target_link_options(${target} PRIVATE "-Wl,-z,max-page-size=16384")
     endforeach ()
 endif ()

@@ -107,6 +107,11 @@
     <string name="ai_model_loading">Loading the model…</string>
     <string name="ai_model_ready">Ready: %1$s</string>
     <string name="ai_model_ready_images">Ready, understands images: %1$s</string>
+    <string name="ai_on_gpu">GPU</string>
+    <string name="ai_on_cpu">CPU</string>
+    <string name="ai_use_gpu">Run on the GPU</string>
+    <string name="ai_use_gpu_hint">Faster on phones with a supported GPU (Snapdragon). Falls back to the CPU on its own; scrolling stays smooth while it works.</string>
+    <string name="ai_use_gpu_running">Running on %1$s</string>
     <string name="ai_model_not_loaded">Not loaded</string>
     <string name="ai_model_error">Could not load the model: %1$s</string>
     <string name="ai_tool_explain">Explain this page</string>

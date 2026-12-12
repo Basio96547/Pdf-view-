@@ -53,14 +53,17 @@ internal object LlamaBridge {
     }
 
     /** Loads the model, replacing any loaded one. Blocking; returns an error message or null. */
-    fun load(context: Context, path: String, onProgress: (Float) -> Unit = {}): String? {
+    fun load(context: Context, path: String, useGpu: Boolean, onProgress: (Float) -> Unit = {}): String? {
         if (!init(context)) return "llama.cpp is not available on this device"
-        return when (nativeLoad(path, CONTEXT_TOKENS, ProgressListener(onProgress))) {
+        return when (nativeLoad(path, CONTEXT_TOKENS, useGpu, ProgressListener(onProgress))) {
             OK -> null
             1 -> "Could not read the GGUF model"
             else -> "Not enough memory for the model"
         }
     }
+
+    /** The GPU the loaded model runs on (for example "QUALCOMM Adreno(TM) 750"), or null on the CPU. */
+    fun gpuName(): String? = if (available == true) nativeGpuName().takeIf { it.isNotBlank() } else null
 
     fun unload() {
         if (available == true) nativeUnload()
@@ -80,7 +83,13 @@ internal object LlamaBridge {
     }
 
     private external fun nativeInit(libDir: String)
-    private external fun nativeLoad(path: String, contextTokens: Int, listener: ProgressListener): Int
+    private external fun nativeLoad(
+        path: String,
+        contextTokens: Int,
+        useGpu: Boolean,
+        listener: ProgressListener
+    ): Int
+    private external fun nativeGpuName(): String
     private external fun nativeGenerate(
         prompt: String,
         maxTokens: Int,

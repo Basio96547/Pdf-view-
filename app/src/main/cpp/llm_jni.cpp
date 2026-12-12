@@ -36,7 +36,8 @@ Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeInit(JNIEnv *env, jobject /*t
 
 extern "C" JNIEXPORT jint JNICALL
 Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeLoad(JNIEnv *env, jobject /*this*/, jstring path,
-                                                         jint context_tokens, jobject listener) {
+                                                         jint context_tokens, jboolean use_gpu,
+                                                         jobject listener) {
     jmethodID on_progress = env->GetMethodID(env->GetObjectClass(listener), "onProgress", "(F)V");
     const std::function<bool(float)> progress = [&](float value) {
         env->CallVoidMethod(listener, on_progress, value);
@@ -46,7 +47,7 @@ Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeLoad(JNIEnv *env, jobject /*t
         }
         return true;
     };
-    return static_cast<jint>(g_engine.load(to_string(env, path), context_tokens, progress));
+    return static_cast<jint>(g_engine.load(to_string(env, path), context_tokens, use_gpu == JNI_TRUE, progress));
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -81,4 +82,9 @@ Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeCancel(JNIEnv * /*env*/, jobj
 extern "C" JNIEXPORT void JNICALL
 Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeUnload(JNIEnv * /*env*/, jobject /*this*/) {
     g_engine.unload();
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeGpuName(JNIEnv *env, jobject /*this*/) {
+    return env->NewStringUTF(g_engine.gpu_name().c_str());
 }

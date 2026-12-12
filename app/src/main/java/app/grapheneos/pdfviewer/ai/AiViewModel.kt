@@ -113,6 +113,15 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     private val _voice = MutableStateFlow(VoiceStore.installed(app))
     val voice: StateFlow<InstalledVoice?> = _voice.asStateFlow()
 
+    /** Whether models run on the GPU; a loaded model is loaded again so the change applies at once. */
+    private val _useGpu = MutableStateFlow(AiEngine.useGpu(app))
+    val useGpu: StateFlow<Boolean> = _useGpu.asStateFlow()
+    fun setUseGpu(enabled: Boolean) {
+        AiEngine.setUseGpu(app, enabled)
+        _useGpu.value = enabled
+        if (AiEngine.isReady) loadActiveModel()
+    }
+
     /** Whether the language model adds tashkeel before the voice reads Arabic text. */
     private val _autoTashkeel = MutableStateFlow(Diacritizer.isEnabled(app))
     val autoTashkeel: StateFlow<Boolean> = _autoTashkeel.asStateFlow()

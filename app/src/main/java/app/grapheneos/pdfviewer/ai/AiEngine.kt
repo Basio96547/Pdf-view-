@@ -30,7 +30,8 @@ class Prompt(val text: String, val image: ByteArray? = null)
 sealed interface EngineState {
     data object Unloaded : EngineState
     data object Loading : EngineState
-    data class Ready(val modelName: String, val supportsImages: Boolean) : EngineState
+    /** [gpu] names the GPU the model runs on, or is null when it runs on the CPU. */
+    data class Ready(val modelName: String, val supportsImages: Boolean, val gpu: String? = null) : EngineState
     data class Error(val message: String) : EngineState
 }
 
@@ -53,6 +54,17 @@ object AiEngine {
     val loadProgress: StateFlow<Float?> = _loadProgress.asStateFlow()
 
     val isReady: Boolean get() = _state.value is EngineState.Ready
+
+    private const val PREFS = "ai_prefs"
+    private const val KEY_GPU = "use_gpu"
+
+    /** Whether models run on the GPU when the phone has a usable one (on by default). */
+    fun useGpu(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_GPU, true)
+
+    fun setUseGpu(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_GPU, enabled).apply()
+    }
     val supportsImages: Boolean get() = (_state.value as? EngineState.Ready)?.supportsImages == true
 
     suspend fun load(context: Context, model: InstalledModel) {
@@ -63,11 +75,13 @@ object AiEngine {
                 closeEngine()
                 if (model.kind == ModelKind.Gguf) {
                     _loadProgress.value = 0f
-                    val error = LlamaBridge.load(appContext, model.file.path) { _loadProgress.value = it }
+                    val error = LlamaBridge.load(appContext, model.file.path, useGpu(appContext)) {
+                        _loadProgress.value = it
+                    }
                     _loadProgress.value = null
                     if (error == null) {
                         llamaLoaded = true
-                        _state.value = EngineState.Ready(model.name, supportsImages = false)
+                        _state.value = EngineState.Ready(model.name, supportsImages = false, gpu = LlamaBridge.gpuName())
                     } else {
                         _state.value = EngineState.Error(error)
                     }
@@ -75,26 +89,41 @@ object AiEngine {
                 }
                 val cacheDir = appContext.cacheDir.path
                 try {
-                    // Multimodal models (for example Gemma 3n) can read images; fall back to
-                    // text only for models that cannot.
-                    val multimodal = tryCreate(
-                        EngineConfig(
-                            modelPath = model.file.path,
-                            backend = Backend.CPU(),
-                            visionBackend = Backend.CPU(),
-                            cacheDir = cacheDir
-                        )
-                    )
-                    if (multimodal != null) {
-                        engine = multimodal
-                        _state.value = EngineState.Ready(model.name, supportsImages = true)
-                    } else {
-                        val textOnly = Engine(
+                    // GPU first when allowed, then the CPU, which always works. Multimodal models
+                    // (for example Gemma 3n) can read images; others fall back to text only.
+                    val gpuFirst = useGpu(appContext)
+                    var loaded = false
+                    for (onGpu in if (gpuFirst) listOf(true, false) else listOf(false)) {
+                        val backend = { if (onGpu) Backend.GPU() else Backend.CPU() }
+                        val multimodal = tryCreate(
                             EngineConfig(
                                 modelPath = model.file.path,
-                                backend = Backend.CPU(),
+                                backend = backend(),
+                                visionBackend = backend(),
                                 cacheDir = cacheDir
                             )
+                        )
+                        val gpuName = if (onGpu) "GPU" else null
+                        if (multimodal != null) {
+                            engine = multimodal
+                            _state.value = EngineState.Ready(model.name, supportsImages = true, gpu = gpuName)
+                            loaded = true
+                            break
+                        }
+                        val textOnly = tryCreate(
+                            EngineConfig(modelPath = model.file.path, backend = backend(), cacheDir = cacheDir)
+                        )
+                        if (textOnly != null) {
+                            engine = textOnly
+                            _state.value = EngineState.Ready(model.name, supportsImages = false, gpu = gpuName)
+                            loaded = true
+                            break
+                        }
+                    }
+                    if (!loaded) {
+                        // Let the CPU engine report why it failed.
+                        val textOnly = Engine(
+                            EngineConfig(modelPath = model.file.path, backend = Backend.CPU(), cacheDir = cacheDir)
                         )
                         textOnly.initialize()
                         engine = textOnly

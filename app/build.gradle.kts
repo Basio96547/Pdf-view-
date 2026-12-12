@@ -150,6 +150,8 @@ android {
             // Native libraries are extracted on install so that ggml can list its CPU variants
             // (libggml-cpu-*.so) and load the best one for the phone.
             useLegacyPackaging = true
+            // Only linked against at build time: the phone's own OpenCL driver is used instead.
+            excludes += "**/libOpenCL.so"
         }
     }
 }
