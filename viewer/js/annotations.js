@@ -11,20 +11,8 @@ import {
     strokeHits,
     thinPoints,
 } from "./marks.js";
-import { findSpokenPieces } from "./text.js";
-
-/** A text span as a piece for findSpokenPieces, where it is drawn. */
-function spanPiece(span) {
-    const r = span.getBoundingClientRect();
-    return {
-        str: span.textContent,
-        x: r.left,
-        y: r.bottom,
-        width: r.width,
-        height: r.height,
-        eol: span.nextElementSibling?.tagName === "BR",
-    };
-}
+import { selectedText } from "./selection.js";
+import { findSpokenPieces, spanPiece } from "./text.js";
 
 const INK_COLORS = {
     black: "#1c1c1e",
@@ -386,7 +374,7 @@ export function createAnnotationLayers({ currentPage, textLayer }) {
             if (state === undefined) {
                 return null;
             }
-            const text = selection.toString().trim();
+            const text = selectedText(selection).trim();
             const box = state.element.getBoundingClientRect();
             const k = state.viewport.width / (box.width || 1);
             // A selection running onto the next page is marked on the page it starts on.
@@ -418,7 +406,7 @@ export function createAnnotationLayers({ currentPage, textLayer }) {
             }
             const spans = Array.from(layer.querySelectorAll("span")).filter((s) => s.children.length === 0);
             // Placed as drawn, so that pages drawn letter by letter (Arabic) are read in order.
-            const found = findSpokenPieces(spans.map(spanPiece), sentence);
+            const found = findSpokenPieces(spans.map((span) => spanPiece(span)), sentence);
             for (const index of found) {
                 spans[index].classList.add("spoken");
             }

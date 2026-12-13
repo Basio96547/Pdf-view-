@@ -427,6 +427,39 @@ export function readingText(pieces) {
     return { text, sources };
 }
 
+const spanPieces = new WeakMap();
+
+/**
+ * Remembers where on its page each span of a pdf.js text layer is drawn. [divs] are the layer's
+ * textDivs, one for each text item of [items], in order. (The spans' boxes on screen will not do:
+ * pdf.js leaves single letters at the browser's own width, not their width on the page.)
+ */
+export function rememberSpanPieces(divs, items) {
+    const pieces = piecesFromTextItems(items.filter((item) => typeof item.str === "string"));
+    divs.forEach((div, i) => {
+        if (pieces[i] !== undefined) {
+            spanPieces.set(div, pieces[i]);
+        }
+    });
+}
+
+/** A text layer span as a piece, where it is drawn; [str] is its text by default. */
+export function spanPiece(span, str = span.textContent) {
+    const known = spanPieces.get(span);
+    if (known !== undefined) {
+        return { ...known, str };
+    }
+    const r = span.getBoundingClientRect();
+    return {
+        str,
+        x: r.left,
+        y: r.bottom,
+        width: r.width,
+        height: r.height,
+        eol: span.nextElementSibling?.tagName === "BR",
+    };
+}
+
 /** Pieces for [readingText] from pdf.js text content items. */
 export function piecesFromTextItems(items) {
     return items.map((item) => {

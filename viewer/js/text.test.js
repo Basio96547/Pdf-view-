@@ -5,6 +5,8 @@ import {
     foldPresentationForms,
     piecesFromTextItems,
     readingText,
+    rememberSpanPieces,
+    spanPiece,
 } from "./text.js";
 
 /**
@@ -150,6 +152,30 @@ describe("piecesFromTextItems", () => {
             { str: undefined },
             { str: "B", eol: false },
         ]);
+    });
+});
+
+describe("spanPiece", () => {
+    const fakeSpan = (content) => ({
+        textContent: content,
+        nextElementSibling: null,
+        getBoundingClientRect: () => ({ left: 1, bottom: 2, width: 3, height: 4 }),
+    });
+
+    it("places a span where its text item is on the page", () => {
+        const spans = [fakeSpan("ﻡ"), fakeSpan("")];
+        const items = [
+            { type: "beginMarkedContent" },
+            { str: "ﻡ", transform: [12, 0, 0, 12, 40, 700], width: 6, height: 12, hasEOL: false },
+            { str: "", transform: [12, 0, 0, 12, 46, 700], width: 0, height: 12, hasEOL: true },
+        ];
+        rememberSpanPieces(spans, items);
+        expect(spanPiece(spans[0])).toEqual({ str: "ﻡ", x: 40, y: 700, width: 6, height: 12, eol: false });
+        expect(spanPiece(spans[1], "")).toEqual({ str: "", x: 46, y: 700, width: 0, height: 12, eol: true });
+    });
+
+    it("falls back to the span's box on screen", () => {
+        expect(spanPiece(fakeSpan("A"), "")).toEqual({ str: "", x: 1, y: 2, width: 3, height: 4, eol: false });
     });
 });
 

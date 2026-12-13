@@ -8,10 +8,11 @@ import {
 import { getSimplifiedOutline } from "./outline.js";
 import { applyReadingMode } from "./paper.js";
 import { joinTextItems } from "./ai.js";
+import { rememberSpanPieces } from "./text.js";
 import { dropCoveredLines, fillOcrLayer, parseOcrLines } from "./ocr.js";
 import { contentBounds, cropViewBox } from "./trim.js";
 import { createAnnotationLayers } from "./annotations.js";
-import { guardSelection } from "./selection.js";
+import { guardSelection, selectedText } from "./selection.js";
 import { anchoredScroll, isFar, mostVisible, renderOrder, visibleRange, zoomTransform } from "./pages.js";
 
 GlobalWorkerOptions.workerSrc = "/viewer/js/worker.js";
@@ -491,12 +492,15 @@ async function renderSlot(slot) {
         if (slot.textKey !== wantedText) {
             const div = document.createElement("div");
             div.className = "textLayer";
+            const textContent = await page.getTextContent();
             const textLayer = new TextLayer({
-                textContentSource: page.streamTextContent(),
+                textContentSource: textContent,
                 container: div,
                 viewport: pageViewport(page, zoomRatio, rotation),
             });
             await textLayer.render();
+            // Where each span is on the page, to read Arabic pages drawn letter by letter in order.
+            rememberSpanPieces(textLayer.textDivs, textContent.items);
             if (stale() || wantedText !== textKey()) {
                 return;
             }
@@ -646,7 +650,7 @@ globalThis.toggleTextLayerVisibility = function () {
 };
 
 globalThis.getSelectedText = function () {
-    return globalThis.getSelection().toString();
+    return selectedText(globalThis.getSelection());
 };
 
 globalThis.requestPageText = function (requestId) {
