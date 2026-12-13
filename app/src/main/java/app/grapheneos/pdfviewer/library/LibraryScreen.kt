@@ -1,10 +1,19 @@
 package app.grapheneos.pdfviewer.library
 
 import android.net.Uri
+import android.text.format.DateUtils
 import android.text.format.Formatter
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.MoreVert
@@ -98,6 +107,7 @@ import app.grapheneos.pdfviewer.ui.GlassSegmented
 import app.grapheneos.pdfviewer.ui.glass
 import app.grapheneos.pdfviewer.ui.glassChrome
 import app.grapheneos.pdfviewer.ui.glassStyle
+import app.grapheneos.pdfviewer.ui.pressScale
 import app.grapheneos.pdfviewer.ui.rememberBackdrop
 import java.text.DateFormat
 import java.util.Date
@@ -129,8 +139,11 @@ fun LibraryScreen(
     val hits by viewModel.contentHits.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
     val indexing by viewModel.indexing.collectAsStateWithLifecycle()
+    val recent by viewModel.recent.collectAsStateWithLifecycle()
     // Search results inside PDFs open the library's copy of the file, which the app can read.
     val shownHits = if (query.isBlank()) emptyList() else hits
+    // The recently opened row is for coming back to work; it steps aside while searching.
+    val shownRecent = if (query.isBlank()) recent else emptyList()
 
     val backdrop = rememberBackdrop()
     val density = LocalDensity.current
@@ -210,8 +223,13 @@ fun LibraryScreen(
                     0 -> FileList(
                         files = files,
                         hits = shownHits,
+                        recent = shownRecent,
                         progress = progress,
                         indexing = indexing,
+                        // Page 0: open where the user stopped last time.
+                        onOpenRecent = { onOpenAtPage(it.uri, 0) },
+                        onRemoveRecent = { viewModel.removeRecent(it.key) },
+                        onClearRecent = viewModel::clearRecent,
                         onOpenHit = { hit, page ->
                             val uri = viewModel.fileForKey(hit.key)?.uri ?: hit.uri
                             if (uri != null) onOpenAtPage(uri, page)
@@ -359,8 +377,12 @@ private fun SearchField(
 private fun FileList(
     files: List<PdfFile>,
     hits: List<DocHit>,
+    recent: List<RecentDoc>,
     progress: Map<String, Progress>,
     indexing: Pair<Int, Int>?,
+    onOpenRecent: (RecentDoc) -> Unit,
+    onRemoveRecent: (RecentDoc) -> Unit,
+    onClearRecent: () -> Unit,
     onOpenHit: (DocHit, Int) -> Unit,
     contentPadding: PaddingValues,
     onOpenFile: (PdfFile) -> Unit
@@ -370,6 +392,20 @@ private fun FileList(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        if (recent.isNotEmpty()) {
+            item(key = "recent") {
+                RecentSection(
+                    recent = recent,
+                    progress = progress,
+                    onOpen = onOpenRecent,
+                    onRemove = onRemoveRecent,
+                    onClear = onClearRecent,
+                    // The row scrolls from screen edge to screen edge, past the list's side padding.
+                    sidePadding = 16.dp,
+                    modifier = Modifier.animateItem()
+                )
+            }
+        }
         item(key = "count") {
             AnimatedContent(
                 targetState = files.size,
@@ -563,23 +599,8 @@ private fun PermissionPrompt(onRequestAccess: () -> Unit, modifier: Modifier = M
 /** How far the lecture has been read: a thin ink bar and "page 12 of 40". */
 @Composable
 private fun ReadingBar(progress: Progress, modifier: Modifier = Modifier) {
-    val style = glassStyle()
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth()) {
-        Box(
-            Modifier
-                .weight(1f)
-                .height(4.dp)
-                .clip(RoundedCornerShape(50))
-                .background(style.ink.copy(alpha = 0.12f))
-        ) {
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(progress.fraction.coerceIn(0.02f, 1f))
-                    .clip(RoundedCornerShape(50))
-                    .background(style.ink.copy(alpha = 0.75f))
-            )
-        }
+        ProgressTrack(progress, Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         Text(
             if (progress.page >= progress.pages) {
@@ -590,6 +611,207 @@ private fun ReadingBar(progress: Progress, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+/** A thin ink bar filled as far as the document has been read. */
+@Composable
+private fun ProgressTrack(progress: Progress, modifier: Modifier = Modifier) {
+    val style = glassStyle()
+    Box(
+        modifier
+            .height(4.dp)
+            .clip(RoundedCornerShape(50))
+            .background(style.ink.copy(alpha = 0.12f))
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(progress.fraction.coerceIn(0.02f, 1f))
+                .clip(RoundedCornerShape(50))
+                .background(style.ink.copy(alpha = 0.75f))
+        )
+    }
+}
+
+/** "Recently opened": the last documents opened, newest first, in a row that scrolls sideways. */
+@Composable
+private fun RecentSection(
+    recent: List<RecentDoc>,
+    progress: Map<String, Progress>,
+    onOpen: (RecentDoc) -> Unit,
+    onRemove: (RecentDoc) -> Unit,
+    onClear: () -> Unit,
+    sidePadding: Dp,
+    modifier: Modifier = Modifier
+) {
+    val style = glassStyle()
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 6.dp)
+        ) {
+            Icon(Icons.Outlined.History, contentDescription = null, tint = style.ink, modifier = Modifier.size(18.dp))
+            Text(
+                stringResource(R.string.library_recent_title),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 6.dp)
+            )
+            Text(
+                stringResource(R.string.library_recent_clear),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = style.ink,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(role = Role.Button, onClick = onClear)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = sidePadding, vertical = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .bleed(sidePadding)
+        ) {
+            items(recent, key = { it.key }) { doc ->
+                RecentCard(
+                    doc,
+                    progress = progress[doc.key],
+                    onClick = { onOpen(doc) },
+                    onRemove = { onRemove(doc) },
+                    modifier = Modifier.animateItem()
+                )
+            }
+        }
+    }
+}
+
+/** Widens the content by [amount] on each side, so it reaches past the parent's side padding. */
+private fun Modifier.bleed(amount: Dp): Modifier = layout { measurable, constraints ->
+    if (!constraints.hasBoundedWidth) {
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+    val extra = (amount * 2).roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra)
+    )
+    layout((placeable.width - extra).coerceIn(constraints.minWidth, constraints.maxWidth), placeable.height) {
+        placeable.place(-extra / 2, 0)
+    }
+}
+
+/** A recently opened document: tap to continue reading, long press to take it off the row. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RecentCard(
+    doc: RecentDoc,
+    progress: Progress?,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val style = glassStyle()
+    val interaction = remember { MutableInteractionSource() }
+    var menuOpen by remember { mutableStateOf(false) }
+    val opened = DateUtils.getRelativeTimeSpanString(
+        doc.opened,
+        System.currentTimeMillis(),
+        DateUtils.MINUTE_IN_MILLIS,
+        DateUtils.FORMAT_ABBREV_RELATIVE
+    ).toString()
+
+    Box(modifier) {
+        Column(
+            modifier = Modifier
+                .width(156.dp)
+                .pressScale(interaction, 0.97f)
+                .glass(style, RoundedCornerShape(20.dp), elevation = 6.dp)
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onLongClickLabel = stringResource(R.string.library_recent_remove),
+                    onLongClick = { menuOpen = true },
+                    onClick = onClick
+                )
+                .padding(12.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(38.dp)
+                    .glass(style, RoundedCornerShape(12.dp), elevation = 2.dp)
+            ) {
+                Icon(
+                    Icons.Outlined.PictureAsPdf,
+                    contentDescription = null,
+                    tint = style.ink,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = doc.name,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = opened,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            // Always takes the same height, so every card in the row lines up.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .height(16.dp)
+            ) {
+                if (progress != null && progress.pages > 0) {
+                    ProgressTrack(progress, Modifier.weight(1f))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (progress.page >= progress.pages) {
+                            stringResource(R.string.library_progress_done)
+                        } else {
+                            stringResource(R.string.library_progress_short, progress.page, progress.pages)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            shape = RoundedCornerShape(18.dp),
+            containerColor = style.chromeSolid
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.library_recent_remove)) },
+                leadingIcon = { Icon(Icons.Default.Close, contentDescription = null, tint = style.ink) },
+                onClick = {
+                    menuOpen = false
+                    onRemove()
+                }
+            )
+        }
     }
 }
 

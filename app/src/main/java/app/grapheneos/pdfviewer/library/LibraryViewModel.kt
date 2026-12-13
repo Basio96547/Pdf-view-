@@ -1,6 +1,7 @@
 package app.grapheneos.pdfviewer.library
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.grapheneos.pdfviewer.search.DocHit
@@ -68,6 +69,46 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Documents opened lately that can still be read, newest first. */
+    private val _recent = MutableStateFlow<List<RecentDoc>>(emptyList())
+    val recent: StateFlow<List<RecentDoc>> = _recent.asStateFlow()
+
+    fun reloadRecent() {
+        val files = allFiles.value
+        viewModelScope.launch {
+            _recent.value = withContext(Dispatchers.IO) { resolveRecent(RecentFiles.list(getApplication()), files) }
+        }
+    }
+
+    fun removeRecent(key: String) {
+        _recent.value = _recent.value.filter { it.key != key }
+        viewModelScope.launch(Dispatchers.IO) { RecentFiles.remove(getApplication(), key) }
+    }
+
+    fun clearRecent() {
+        _recent.value = emptyList()
+        viewModelScope.launch(Dispatchers.IO) { RecentFiles.clear(getApplication()) }
+    }
+
+    /**
+     * Opens each document from the library's copy when there is one, which the app can always
+     * read. Otherwise from where it was opened, if that still answers: a file shared by another
+     * app is usually only readable while it is open, and those are left out.
+     */
+    private fun resolveRecent(entries: List<RecentEntry>, files: List<PdfFile>): List<RecentDoc> {
+        val byKey = files.associateBy { DocKey.of(it.name, it.sizeBytes) }
+        return entries.mapNotNull { entry ->
+            val file = byKey[entry.key]
+            if (file != null) {
+                RecentDoc(entry.key, file.name, file.uri, entry.opened)
+            } else {
+                val uri = Uri.parse(entry.uri)
+                val info = DocKey.info(getApplication(), uri) ?: return@mapNotNull null
+                RecentDoc(entry.key, info.name.ifEmpty { entry.name }, uri, entry.opened)
+            }
+        }
+    }
+
     /** Pages inside the PDFs that contain the search words. */
     private val _contentHits = MutableStateFlow<List<DocHit>>(emptyList())
     val contentHits: StateFlow<List<DocHit>> = _contentHits.asStateFlow()
@@ -126,6 +167,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             } catch (_: SecurityException) {
                 allFiles.value = emptyList()
             } finally {
+                reloadRecent()
                 _scanned.value = true
                 _loading.value = false
             }

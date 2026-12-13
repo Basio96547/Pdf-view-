@@ -8,11 +8,12 @@ import {
 import { getSimplifiedOutline } from "./outline.js";
 import { applyReadingMode } from "./paper.js";
 import { joinTextItems } from "./ai.js";
+import { rememberSpanPieces } from "./text.js";
 import { dropCoveredLines, fillOcrLayer, parseOcrLines } from "./ocr.js";
 import { contentBounds, cropViewBox } from "./trim.js";
 import { createAnnotationLayers } from "./annotations.js";
-import { guardSelection } from "./selection.js";
-import { anchoredScroll, isFar, mostVisible, renderOrder, visibleRange } from "./pages.js";
+import { guardSelection, selectedText } from "./selection.js";
+import { anchoredScroll, isFar, mostVisible, renderOrder, visibleRange, zoomTransform } from "./pages.js";
 
 GlobalWorkerOptions.workerSrc = "/viewer/js/worker.js";
 
@@ -282,9 +283,11 @@ function anchorAt(x, y) {
     };
 }
 
-/** Changes the zoom, keeping the page point under (focusX, focusY) where it is on screen. */
-function applyZoom(newZoom, focusX, focusY) {
-    const anchor = anchorAt(focusX, focusY);
+/**
+ * Changes the zoom, keeping the page point under (focusX, focusY) where it is on screen, or moving
+ * the given [anchor] point of a page there.
+ */
+function applyZoom(newZoom, focusX, focusY, anchor = anchorAt(focusX, focusY)) {
     zoomRatio = newZoom;
     layoutAll();
     if (anchor !== null) {
@@ -298,6 +301,66 @@ function applyZoom(newZoom, focusX, focusY) {
         globalThis.scrollTo(Math.max(0, target.x), Math.max(0, target.y));
     }
     pinnedScrollY = null;
+}
+
+// --- Two-finger zoom ---
+
+// While two fingers zoom, the column of pages is only scaled on screen with a transform, which the
+// GPU does each frame without laying anything out. Laying out every page and text layer at the new
+// size for each finger movement took longer than a frame, so the zoom fell behind the fingers.
+// The real layout happens once, when the fingers lift. [pinch] holds the transform meanwhile.
+let pinch = null;
+
+/** Scales the pages on screen to [newZoom], keeping the point under (focusX, focusY) in place. */
+function pinchTo(newZoom, focusX, focusY) {
+    if (pinch === null) {
+        pinch = { zoom: zoomRatio, scale: 1, tx: 0, ty: 0 };
+        pagesDiv.style.transformOrigin = "0 0";
+        pagesDiv.style.willChange = "transform";
+    }
+    const shown = pinch.zoom * pinch.scale;
+    // The focus in the column's own coordinates, as laid out before the transform.
+    const qx = focusX + globalThis.scrollX - pagesDiv.offsetLeft;
+    const qy = focusY + globalThis.scrollY - pagesDiv.offsetTop;
+    const next = zoomTransform(pinch, newZoom / shown, qx, qy);
+    pinch.scale = next.scale;
+    pinch.tx = next.tx;
+    pinch.ty = next.ty;
+    pagesDiv.style.transform = `translate(${pinch.tx}px, ${pinch.ty}px) scale(${pinch.scale})`;
+}
+
+/** Drops the on-screen scaling of a two-finger zoom. */
+function clearPinch() {
+    pinch = null;
+    pagesDiv.style.removeProperty("transform");
+    pagesDiv.style.removeProperty("transform-origin");
+    pagesDiv.style.removeProperty("will-change");
+}
+
+/**
+ * The fingers lifted: lays the pages out at [newZoom] so that the page point now under
+ * (focusX, focusY) stays there.
+ */
+function finishPinch(newZoom, focusX, focusY) {
+    let anchor = null;
+    if (pinch !== null && slots.length > 0) {
+        // Which page is under the fingers, found in the layout without the transform.
+        const qy = focusY + globalThis.scrollY - pagesDiv.offsetTop;
+        const docY = pagesDiv.offsetTop + (qy - pinch.ty) / pinch.scale;
+        const range = visibleRange(slots.length, pageTop, pageBottom, docY, docY + 1);
+        const number = range?.first ?? Math.min(slots.length, currentPage);
+        // Where on that page, from what is on screen now, transform included.
+        const box = slots[number - 1].element.getBoundingClientRect();
+        anchor = {
+            number,
+            rx: (focusX - box.left) / (box.width || 1),
+            ry: (focusY - box.top) / (box.height || 1),
+        };
+    }
+    clearPinch();
+    if (newZoom > 0 && (newZoom !== zoomRatio || anchor !== null)) {
+        applyZoom(newZoom, focusX, focusY, anchor ?? anchorAt(focusX, focusY));
+    }
 }
 
 // --- Drawing ---
@@ -429,12 +492,15 @@ async function renderSlot(slot) {
         if (slot.textKey !== wantedText) {
             const div = document.createElement("div");
             div.className = "textLayer";
+            const textContent = await page.getTextContent();
             const textLayer = new TextLayer({
-                textContentSource: page.streamTextContent(),
+                textContentSource: textContent,
                 container: div,
                 viewport: pageViewport(page, zoomRatio, rotation),
             });
             await textLayer.render();
+            // Where each span is on the page, to read Arabic pages drawn letter by letter in order.
+            rememberSpanPieces(textLayer.textDivs, textContent.items);
             if (stale() || wantedText !== textKey()) {
                 return;
             }
@@ -481,8 +547,8 @@ globalThis.onRenderPage = function (zoom) {
         pinching = true;
         ocrLayer.hidden = true;
         const newZoom = channel.getZoomRatio();
-        if (newZoom > 0 && newZoom !== zoomRatio) {
-            applyZoom(newZoom, channel.getZoomFocusX() / ratio, channel.getZoomFocusY() / ratio);
+        if (newZoom > 0) {
+            pinchTo(newZoom, channel.getZoomFocusX() / ratio, channel.getZoomFocusY() / ratio);
         }
         return;
     }
@@ -491,10 +557,10 @@ globalThis.onRenderPage = function (zoom) {
         const wasPinching = pinching;
         pinching = false;
         const newZoom = channel.getZoomRatio();
-        if (newZoom > 0 && newZoom !== zoomRatio) {
-            const focusX = wasPinching ? channel.getZoomFocusX() / ratio : globalThis.innerWidth / 2;
-            const focusY = wasPinching ? channel.getZoomFocusY() / ratio : globalThis.innerHeight / 2;
-            applyZoom(newZoom, focusX, focusY);
+        if (wasPinching) {
+            finishPinch(newZoom, channel.getZoomFocusX() / ratio, channel.getZoomFocusY() / ratio);
+        } else if (newZoom > 0 && newZoom !== zoomRatio) {
+            applyZoom(newZoom, globalThis.innerWidth / 2, globalThis.innerHeight / 2);
         }
         updateOcrLayer();
         queueUpdate();
@@ -503,6 +569,7 @@ globalThis.onRenderPage = function (zoom) {
 
     // A jump to another page, a turned document or a new zoom from the app.
     pinching = false;
+    clearPinch();
     const target = channel.getPage();
     let changed = false;
     const degrees = channel.getDocumentOrientationDegrees();
@@ -583,7 +650,7 @@ globalThis.toggleTextLayerVisibility = function () {
 };
 
 globalThis.getSelectedText = function () {
-    return globalThis.getSelection().toString();
+    return selectedText(globalThis.getSelection());
 };
 
 globalThis.requestPageText = function (requestId) {

@@ -1,6 +1,7 @@
 package app.grapheneos.pdfviewer.ai
 
 import android.content.Context
+import app.grapheneos.pdfviewer.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
@@ -60,11 +61,11 @@ internal object LlamaBridge {
         contextTokens: Int = CONTEXT_TOKENS,
         onProgress: (Float) -> Unit = {}
     ): String? {
-        if (!init(context)) return "llama.cpp is not available on this device"
+        if (!init(context)) return context.getString(R.string.ai_llama_unavailable)
         return when (nativeLoad(path, contextTokens, useGpu, ProgressListener(onProgress))) {
             OK -> null
-            1 -> "Could not read the GGUF model"
-            else -> "Not enough memory for the model"
+            1 -> context.getString(R.string.ai_model_unreadable)
+            else -> context.getString(R.string.ai_model_no_memory)
         }
     }
 

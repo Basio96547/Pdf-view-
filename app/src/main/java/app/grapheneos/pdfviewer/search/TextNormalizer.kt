@@ -1,9 +1,11 @@
 package app.grapheneos.pdfviewer.search
 
+import java.text.Normalizer
+
 /**
  * Makes Arabic and English text comparable for search: lower case, no diacritics or tatweel, one
- * form of alef / yaa / taa marbuta, punctuation as spaces. Keeps where each character came from, so
- * a match can be shown in the original text.
+ * form of alef / yaa / taa marbuta, plain letters for shaped forms, punctuation as spaces. Keeps
+ * where each character came from, so a match can be shown in the original text.
  */
 object TextNormalizer {
 
@@ -14,19 +16,28 @@ object TextNormalizer {
 
     fun map(text: String): Mapped {
         val out = StringBuilder(text.length)
-        val index = IntArray(text.length + 1)
+        var index = IntArray(text.length + 1)
         var count = 0
         var lastSpace = true
-        for ((i, raw) in text.withIndex()) {
-            val c = fold(raw) ?: continue
+        fun emit(raw: Char, i: Int) {
+            val c = fold(raw) ?: return
             if (c == ' ') {
-                if (lastSpace) continue
+                if (lastSpace) return
                 lastSpace = true
             } else {
                 lastSpace = false
             }
             out.append(c)
+            if (count == index.size) index = index.copyOf(index.size * 2)
             index[count++] = i
+        }
+        for ((i, raw) in text.withIndex()) {
+            if (isPresentationForm(raw)) {
+                // One shaped form can stand for several letters ("ﻻ" is lam alef).
+                for (letter in plainLetters(raw)) emit(letter, i)
+            } else {
+                emit(raw, i)
+            }
         }
         if (out.isNotEmpty() && out.last() == ' ') {
             out.setLength(out.length - 1)
@@ -38,6 +49,15 @@ object TextNormalizer {
     /** Words of a search query, normalized, at least two characters long (or digits). */
     fun queryTerms(query: String): List<String> =
         normalize(query).split(' ').filter { it.length >= 2 || it.firstOrNull()?.isDigit() == true }.distinct()
+
+    /** Arabic shaped forms ("initial", "final", ligatures), as some PDFs name their letters. */
+    private fun isPresentationForm(c: Char) = c in '\uFB50'..'\uFDFF' || c in '\uFE70'..'\uFEFE'
+
+    /** The plain letters of a shaped form: "ﻋ" is "ع", "ﻻ" is "لا". */
+    private fun plainLetters(c: Char): String {
+        val plain = Normalizer.normalize(c.toString(), Normalizer.Form.NFKC).trimStart(' ', 'ـ')
+        return plain.ifEmpty { c.toString() }
+    }
 
     /** The character to keep for [c]: folded, a space for separators, null to drop it. */
     private fun fold(c: Char): Char? = when (c) {

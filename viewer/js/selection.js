@@ -5,6 +5,7 @@
 // pointer in the gaps, so the selection stays on the nearest text.
 
 import { mergeLineRects } from "./marks.js";
+import { readingText, spanPiece } from "./text.js";
 
 const START_TO_START = 0;
 const END_TO_END = 2;
@@ -219,4 +220,49 @@ export function guardSelection(doc) {
     }
     doc.addEventListener("selectionchange", onChange);
     return () => doc.removeEventListener("selectionchange", onChange);
+}
+
+const RIGHT_TO_LEFT = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+
+/**
+ * The text of [selection] in reading order. The browser joins the selected text layer spans in the
+ * order pdf.js made them; on pages drawn letter by letter (Arabic) that is screen order, reversed
+ * and in shaped letter forms, so such text is put back together from where each span is drawn.
+ */
+export function selectedText(selection) {
+    const plain = selection.toString();
+    if (selection.rangeCount === 0 || !RIGHT_TO_LEFT.test(plain)) {
+        return plain;
+    }
+    const range = selection.getRangeAt(0);
+    let root = range.commonAncestorContainer;
+    if (root.nodeType === TEXT_NODE) {
+        root = root.parentElement;
+    }
+    const scope = root?.closest(".textLayer") ?? root;
+    if (!scope) {
+        return plain;
+    }
+    const spans = scope.querySelectorAll(scope.matches(".textLayer") ? "span" : ".textLayer span");
+    const pieces = [];
+    for (const span of spans) {
+        if (span.children.length > 0 || !range.intersectsNode(span)) {
+            continue;
+        }
+        // Only the selected part of the spans at the ends.
+        let str = span.textContent;
+        const text = span.firstChild;
+        if (text?.nodeType === TEXT_NODE) {
+            const end = range.endContainer === text ? range.endOffset : str.length;
+            const start = range.startContainer === text ? range.startOffset : 0;
+            str = str.slice(start, end);
+        } else if (range.endContainer === span && range.endOffset === 0) {
+            str = "";
+        }
+        pieces.push(spanPiece(span, str));
+    }
+    if (pieces.length === 0) {
+        return plain;
+    }
+    return readingText(pieces).text.replace(/[ \t]+\n/g, "\n").replace(/ {2,}/g, " ").trim();
 }
