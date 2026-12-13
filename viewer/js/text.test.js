@@ -159,6 +159,22 @@ describe("findSpokenPieces", () => {
         expect(findSpokenPieces(pieces, "في البيت")).toEqual([0, 1, 2, 3, 4, 5, 6]);
     });
 
+    it("finds the pieces of a sentence across line breaks", () => {
+        const pieces = [
+            { str: "Inflammation is a", eol: true },
+            { str: "defensive response.", eol: true },
+            { str: "It has five", eol: true },
+            { str: "signs." },
+        ];
+        expect(findSpokenPieces(pieces, "inflammation is a defensive   response.")).toEqual([0, 1]);
+        expect(findSpokenPieces(pieces, "It has five signs.")).toEqual([2, 3]);
+    });
+
+    it("finds Arabic sentences in pieces of whole words", () => {
+        const pieces = [{ str: "الالتهاب استجابة", eol: true }, { str: "دفاعية للأنسجة." }];
+        expect(findSpokenPieces(pieces, "الالتهاب استجابة دفاعية للأنسجة.")).toEqual([0, 1]);
+    });
+
     it("ignores differences in spaces", () => {
         const pieces = row([["Heart", 25], 4, ["failure", 35], 4, ["causes", 30]]);
         expect(findSpokenPieces(pieces, "Heart  failure")).toEqual([0, 1]);

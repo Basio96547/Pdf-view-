@@ -70,7 +70,8 @@ function splitLines(pieces) {
             return;
         }
         if (piece.str !== "") {
-            const marks = ONLY_MARKS.test(piece.str);
+            // Marks are drawn above or below the line; they do not start another one.
+            const marks = MARK_PIECE.test(foldPresentationForms(piece.str));
             if (line.length > 0 && baseline !== null && !marks && Number.isFinite(piece.y) &&
                 Math.abs(piece.y - baseline.y) > 0.8 * Math.max(baseline.height, piece.height || 0)) {
                 lines.push(line);

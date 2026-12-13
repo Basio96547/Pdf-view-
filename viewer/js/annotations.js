@@ -6,12 +6,25 @@
 
 import {
     HIGHLIGHT_COLORS,
-    findSentencePieces,
     pdfRectToCss,
     selectionToPdfRects,
     strokeHits,
     thinPoints,
 } from "./marks.js";
+import { findSpokenPieces } from "./text.js";
+
+/** A text span as a piece for findSpokenPieces, where it is drawn. */
+function spanPiece(span) {
+    const r = span.getBoundingClientRect();
+    return {
+        str: span.textContent,
+        x: r.left,
+        y: r.bottom,
+        width: r.width,
+        height: r.height,
+        eol: span.nextElementSibling?.tagName === "BR",
+    };
+}
 
 const INK_COLORS = {
     black: "#1c1c1e",
@@ -404,7 +417,8 @@ export function createAnnotationLayers({ currentPage, textLayer }) {
                 return false;
             }
             const spans = Array.from(layer.querySelectorAll("span")).filter((s) => s.children.length === 0);
-            const found = findSentencePieces(spans.map((s) => s.textContent), sentence);
+            // Placed as drawn, so that pages drawn letter by letter (Arabic) are read in order.
+            const found = findSpokenPieces(spans.map(spanPiece), sentence);
             for (const index of found) {
                 spans[index].classList.add("spoken");
             }
