@@ -8,6 +8,7 @@
     <string name="action_first">First page</string>
     <string name="action_last">Last page</string>
     <string name="action_jump_to_page">Jump to page</string>
+    <string name="jump_to_page_range">Page (1–%1$d)</string>
     <string name="action_rotate_clockwise">Rotate clockwise</string>
     <string name="action_rotate_counterclockwise">Rotate counterclockwise</string>
     <string name="action_share">Share</string>
@@ -123,6 +124,9 @@
     <string name="ai_context_reduced">Memory allowed %1$s for this model.</string>
     <string name="ai_model_not_loaded">Not loaded</string>
     <string name="ai_model_error">Could not load the model: %1$s</string>
+    <string name="ai_llama_unavailable">llama.cpp is not available on this device</string>
+    <string name="ai_model_unreadable">Could not read the GGUF model</string>
+    <string name="ai_model_no_memory">Not enough memory for the model</string>
     <string name="ai_tool_explain">Explain this page</string>
     <string name="ai_tool_translate">Translate page (AR ↔ EN)</string>
     <string name="ai_tool_mindmap">Mind map</string>

@@ -1620,7 +1620,7 @@ private fun JumpToPageDialog(
         title = { Text(stringResource(R.string.action_jump_to_page)) },
         text = {
             Column {
-                Text("Page (1-$numPages)")
+                Text(stringResource(R.string.jump_to_page_range, numPages))
                 OutlinedTextField(
                     value = textFieldValue,
                     onValueChange = { newValue ->

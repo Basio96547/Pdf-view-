@@ -39,6 +39,7 @@
             android:theme="@style/AppTheme"
             android:requestLegacyExternalStorage="true"
             android:supportsRtl="true"
+            android:localeConfig="@xml/locales_config"
             android:memtagMode="async"
             tools:targetApi="q">
         <!-- The phone's own OpenCL driver, for running language models on the GPU (when present). -->

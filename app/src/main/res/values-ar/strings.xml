@@ -7,6 +7,7 @@
     <string name="action_first">الصفحة الأولى</string>
     <string name="action_last">الصفحة الأخيرة</string>
     <string name="action_jump_to_page">الانتقال إلى صفحة</string>
+    <string name="jump_to_page_range">الصفحة (1–%1$d)</string>
     <string name="action_rotate_clockwise">تدوير مع عقارب الساعة</string>
     <string name="action_rotate_counterclockwise">تدوير عكس عقارب الساعة</string>
     <string name="action_share">مشاركة</string>
@@ -126,6 +127,9 @@
     <string name="ai_context_reduced">سمحت الذاكرة بـ %1$s لهذا النموذج.</string>
     <string name="ai_model_not_loaded">غير محمّل</string>
     <string name="ai_model_error">تعذّر تحميل النموذج: %1$s</string>
+    <string name="ai_llama_unavailable">‏llama.cpp غير متاح على هذا الجهاز</string>
+    <string name="ai_model_unreadable">تعذّرت قراءة نموذج GGUF</string>
+    <string name="ai_model_no_memory">لا تكفي الذاكرة لتشغيل النموذج</string>
     <string name="ai_tool_explain">شرح الصفحة</string>
     <string name="ai_tool_translate">ترجمة الصفحة (عربي ↔ إنجليزي)</string>
     <string name="ai_tool_mindmap">خريطة ذهنية</string>
