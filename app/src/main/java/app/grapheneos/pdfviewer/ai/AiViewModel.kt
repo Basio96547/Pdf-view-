@@ -1,5 +1,8 @@
 package app.grapheneos.pdfviewer.ai
 
+import app.grapheneos.pdfviewer.study.DocInfo
+import app.grapheneos.pdfviewer.study.QuestionBank
+import app.grapheneos.pdfviewer.study.BankQuestion
 import android.app.Application
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
@@ -23,6 +26,7 @@ enum class AiTask(@StringRes val titleRes: Int) {
     MindMap(R.string.ai_tool_mindmap),
     Quiz(R.string.ai_tool_quiz),
     Visual(R.string.ai_tool_visual),
+    DrugCards(R.string.ai_tool_drugs),
     ExtractText(R.string.ai_tool_ocr),
     Ask(R.string.ai_task_answer),
     SummarizeSelection(R.string.ai_action_summarize),
@@ -53,7 +57,9 @@ class PageAccess(
     /** Text of every page, for questions about the whole lecture with page citations. */
     val pagesText: (suspend () -> List<String>)? = null,
     /** Opens a page of the document (from a citation). */
-    val jumpToPage: ((Int) -> Unit)? = null
+    val jumpToPage: ((Int) -> Unit)? = null,
+    /** The open lecture, so that what is made from it remembers where it came from. */
+    val lecture: () -> DocInfo? = { null }
 )
 
 sealed interface AiOutput {
@@ -370,7 +376,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                     AiTask.Summarize -> answer(task, AiPrompts.summarize(text))
                     AiTask.Translate -> answer(task, AiPrompts.translate(text))
                     AiTask.MindMap -> mindMap(text)
-                    else -> quiz(text)
+                    else -> quiz(text, access?.lecture?.invoke())
                 }
             }
             AiTask.Visual -> {
@@ -385,6 +391,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 answer(task, Prompt(AiPrompts.describeVisuals(), image))
             }
+            AiTask.DrugCards -> drugCards(access)
             AiTask.ExtractText -> {
                 val image = access?.pageImage(OCR_IMAGE_SIDE)
                 if (image == null) {
@@ -472,14 +479,49 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun quiz(text: String) {
+    /** Reads the whole lecture and makes one flashcard for every drug it teaches. */
+    private suspend fun drugCards(access: PageAccess?) {
+        val pagesText = access?.pagesText
+        _output.value = AiOutput.Working(AiTask.DrugCards.titleRes, app.getString(R.string.ai_reading_lecture))
+        val pages = pagesText?.invoke().orEmpty()
+        if (pages.all { it.isBlank() }) {
+            _output.value = AiOutput.Failure(app.getString(R.string.ai_error_no_text))
+            return
+        }
+        val parts = DrugExtraction.parts(pages, AiPrompts.MAX_CONTEXT_CHARS)
+        val found = mutableListOf<Drug>()
+        var unread = 0
+        parts.forEachIndexed { index, part ->
+            _output.value = AiOutput.Working(AiTask.DrugCards.titleRes, "${index + 1} / ${parts.size}")
+            val drugs = DrugExtraction.parse(collect(Prompt(DrugExtraction.prompt(part, AiPrompts.answerLanguage()))))
+            if (drugs == null) unread++ else found += drugs
+        }
+        val drugs = DrugExtraction.merge(found, pages)
+        if (drugs.isEmpty()) {
+            _output.value = AiOutput.Failure(app.getString(R.string.ai_drugs_none))
+            return
+        }
+        val lecture = access?.lecture?.invoke()?.name.orEmpty()
+        val cards = drugs.map { CardDraft(if (lecture.isEmpty()) it.name else "${it.name} ($lecture)", it.describe()) }
+        val saved = deck.add(cards, tag = "drug", source = lecture)
+        refreshDeck()
+        _output.value = AiOutput.Answer(
+            AiTask.DrugCards.titleRes,
+            drugs.joinToString("\n\n") { "${it.name}\n${it.describe()}" },
+            note = app.getString(R.string.ai_drugs_note, saved, unread),
+            pages = drugs.mapNotNull { it.page.takeIf { page -> page > 0 } }.distinct().sorted()
+        )
+    }
+
+    private suspend fun quiz(text: String, lecture: DocInfo?) {
         val raw = stream(Prompt(AiPrompts.quiz(text)), AiTask.Quiz)
         val quiz = AiPrompts.parseQuiz(raw)
         if (quiz == null) {
             _output.value = AiOutput.Answer(AiTask.Quiz.titleRes, raw, app.getString(R.string.ai_error_parse))
             return
         }
-        val saved = deck.add(AiPrompts.cardsFor(quiz))
+        val saved = deck.add(AiPrompts.cardsFor(quiz), source = lecture?.name.orEmpty())
+        QuestionBank(app).add(quiz.mcq.map { BankQuestion(it, lecture?.key.orEmpty(), lecture?.name.orEmpty()) })
         refreshDeck()
         _output.value = AiOutput.QuizResult(quiz, saved)
     }

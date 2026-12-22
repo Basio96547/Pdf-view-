@@ -142,6 +142,20 @@ class SearchIndex private constructor(context: Context) :
             }
     }
 
+    /** The text of every page of a document, or an empty list when it is not indexed. */
+    fun pageTexts(key: String): List<String> {
+        val count = readableDatabase.rawQuery("SELECT pages FROM docs WHERE key = ?", arrayOf(key))
+            .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        val texts = MutableList(count) { "" }
+        readableDatabase.rawQuery("SELECT page, raw FROM pages WHERE key = ?", arrayOf(key)).use { cursor ->
+            while (cursor.moveToNext()) {
+                val index = cursor.getInt(0) - 1
+                if (index in texts.indices) texts[index] = cursor.getString(1)
+            }
+        }
+        return if (texts.all { it.isEmpty() }) emptyList() else texts
+    }
+
     /** Pages of one document that contain [query], in page order. */
     fun searchDocument(key: String, query: String): List<PageHit> {
         val terms = TextNormalizer.queryTerms(query)

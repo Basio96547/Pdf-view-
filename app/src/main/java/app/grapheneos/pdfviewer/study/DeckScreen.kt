@@ -143,7 +143,7 @@ private fun CardEditor(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(front, back) }, enabled = front.isNotBlank() && back.isNotBlank()) {
+            TextButton(onClick = { onSave(front, back) }, enabled = front.isNotBlank() && (back.isNotBlank() || card?.image?.isNotEmpty() == true)) {
                 Text(stringResource(R.string.action_save_short))
             }
         },

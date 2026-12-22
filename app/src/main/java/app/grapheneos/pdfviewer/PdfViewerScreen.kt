@@ -1,5 +1,6 @@
 package app.grapheneos.pdfviewer
 
+import app.grapheneos.pdfviewer.study.OcclusionScreen
 import app.grapheneos.pdfviewer.search.DocumentSearchScreen
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -316,6 +317,7 @@ fun PdfViewerScreen(
     var editingHighlight by remember { mutableStateOf<Highlight?>(null) }
     var showNotes by rememberSaveable { mutableStateOf(false) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
+    var showOcclusion by rememberSaveable { mutableStateOf(false) }
     var keepScreenOn by remember { mutableStateOf(ReadingPrefs.loadKeepScreenOn(context)) }
     DisposableEffect(view, keepScreenOn) {
         view.keepScreenOn = keepScreenOn
@@ -349,6 +351,7 @@ fun PdfViewerScreen(
                 }
             },
             pagesText = { viewModel.allPagesText { js -> currentRunScript(js) } },
+            lecture = { viewModel.docInfo },
             jumpToPage = { target ->
                 showAi = false
                 jumpToPage(viewModel, webView, target)
@@ -765,6 +768,7 @@ fun PdfViewerScreen(
                 onDocumentProperties = { showDocProperties = true },
                 extraItems = listOf(
                     R.string.search_document to { showSearch = true },
+                    R.string.occlusion_title to { showOcclusion = true },
                     R.string.export_notes to { exportLauncher.launch(documentName) }
                 ),
                 onToggleTextLayer = {
@@ -917,7 +921,7 @@ fun PdfViewerScreen(
                 viewModel.notes.editHighlight(highlight.id, note = note)
                 val back = note.ifBlank { resources.getString(R.string.highlight_card_source, displayName, highlight.page) }
                 ocrScope.launch(Dispatchers.IO) {
-                    DeckStore(appContext).add(listOf(CardDraft(highlight.text, back)))
+                    DeckStore(appContext).add(listOf(CardDraft(highlight.text, back)), source = viewModel.docInfo?.name.orEmpty())
                     aiViewModel.refreshDeck()
                     viewModel.postSnackbar(cardAdded)
                 }
@@ -935,6 +939,22 @@ fun PdfViewerScreen(
                 jumpToPage(viewModel, webView, target)
             },
             onDismiss = { showSearch = false }
+        )
+    }
+
+    if (showOcclusion && documentLoaded) {
+        val saved = stringResource(R.string.occlusion_saved)
+        OcclusionScreen(
+            page = page,
+            lecture = viewModel.docInfo?.name ?: displayName,
+            loadImage = {
+                viewModel.pageContent.requestImage(1600) { js -> webView?.post { webView?.evaluateJavascript(js, null) } }
+            },
+            onSaved = {
+                aiViewModel.refreshDeck()
+                viewModel.postSnackbar(saved)
+            },
+            onDismiss = { showOcclusion = false }
         )
     }
 
@@ -1280,13 +1300,6 @@ private fun PdfTopAppBar(
                     shadowElevation = 18.dp,
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
                 ) {
-                    for ((label, action) in extraItems) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(label)) },
-                            onClick = { onMenuToggle(false); action() },
-                            enabled = hasPages
-                        )
-                    }
                     if (hasPages) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.action_first)) },
@@ -1434,6 +1447,13 @@ private fun PdfTopAppBar(
                             text = { Text(stringResource(R.string.debug_action_crash_webview)) },
                             onClick = { onMenuToggle(false); onCrashWebView() },
                             enabled = enabled
+                        )
+                    }
+                    for ((label, action) in extraItems) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(label)) },
+                            onClick = { onMenuToggle(false); action() },
+                            enabled = hasPages
                         )
                     }
                 }

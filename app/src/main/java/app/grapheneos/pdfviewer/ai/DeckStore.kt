@@ -1,5 +1,6 @@
 package app.grapheneos.pdfviewer.ai
 
+import app.grapheneos.pdfviewer.study.CardImages
 import android.content.Context
 import app.grapheneos.pdfviewer.study.SafeFile
 import kotlinx.serialization.Serializable
@@ -25,13 +26,13 @@ class DeckStore(context: Context) {
     fun dueCards(now: Long): List<Flashcard> =
         all().filter { it.due <= now }.sortedBy { it.due }
 
-    fun add(drafts: List<CardDraft>, tag: String = ""): Int = synchronized(lock) {
+    fun add(drafts: List<CardDraft>, tag: String = "", source: String = ""): Int = synchronized(lock) {
         val existing = read()
         val known = existing.map { it.front.trim().lowercase() }.toSet()
         val fresh = drafts
             .filter { it.front.trim().lowercase() !in known }
             .distinctBy { it.front.trim().lowercase() }
-            .map { Flashcard(id = UUID.randomUUID().toString(), front = it.front.trim(), back = it.back.trim(), tag = tag) }
+            .map { Flashcard(id = UUID.randomUUID().toString(), front = it.front.trim(), back = it.back.trim(), tag = tag, source = source) }
         if (fresh.isNotEmpty()) write(existing + fresh)
         fresh.size
     }
@@ -40,8 +41,19 @@ class DeckStore(context: Context) {
         write(read().map { if (it.id == card.id) card else it })
     }
 
+    /** Adds cards as they are; used for picture cards, whose questions read alike. */
+    fun addCards(cards: List<Flashcard>) = synchronized(lock) {
+        write(read() + cards)
+    }
+
     fun delete(id: String) = synchronized(lock) {
-        write(read().filterNot { it.id == id })
+        val cards = read()
+        val gone = cards.firstOrNull { it.id == id } ?: return@synchronized
+        val rest = cards.filterNot { it.id == id }
+        write(rest)
+        if (gone.image.isNotEmpty() && rest.none { it.image == gone.image }) {
+            CardImages.file(appContext, gone.image).delete()
+        }
     }
 
     /** Adds cards from a backup; a card already in the deck (same id) keeps its newer review state. */

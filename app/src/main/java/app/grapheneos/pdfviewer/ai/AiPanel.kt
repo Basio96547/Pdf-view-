@@ -1,5 +1,6 @@
 package app.grapheneos.pdfviewer.ai
 
+import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import app.grapheneos.pdfviewer.study.AnswerStore
 import android.Manifest
@@ -706,6 +707,10 @@ private fun ToolsSection(
                 ToolSpec(R.string.ai_short_quiz, Icons.Outlined.Quiz, ready) { run(AiTask.Quiz) },
                 review
             )
+        )
+        ToolGroup(
+            R.string.ai_group_pharmacy,
+            listOf(ToolSpec(R.string.ai_short_drugs, Icons.Outlined.Medication, ready) { run(AiTask.DrugCards) })
         )
         ToolGroup(
             R.string.ai_group_media,

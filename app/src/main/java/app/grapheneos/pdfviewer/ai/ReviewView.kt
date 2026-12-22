@@ -1,5 +1,6 @@
 package app.grapheneos.pdfviewer.ai
 
+import app.grapheneos.pdfviewer.study.CardPicture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ fun ReviewView(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(card.front, style = MaterialTheme.typography.titleMedium)
+                if (card.image.isNotEmpty()) CardPicture(card.image, card.mask, revealed)
                 if (revealed) {
                     Text(card.back, style = MaterialTheme.typography.bodyLarge)
                 }
