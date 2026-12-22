@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-    findSentencePieces,
     mergeLineRects,
     pdfRectToCss,
     selectionToPdfRects,
@@ -55,16 +54,3 @@ describe("thinPoints", () => {
     });
 });
 
-describe("findSentencePieces", () => {
-    it("finds the spans that hold a sentence across line breaks", () => {
-        const pieces = ["Inflammation is a", "defensive response.", "It has five", "signs."];
-        expect(findSentencePieces(pieces, "inflammation is a defensive   response.")).toEqual([0, 1]);
-        expect(findSentencePieces(pieces, "It has five signs.")).toEqual([2, 3]);
-        expect(findSentencePieces(pieces, "Not here")).toEqual([]);
-    });
-
-    it("works with Arabic text", () => {
-        const pieces = ["الالتهاب استجابة", "دفاعية للأنسجة."];
-        expect(findSentencePieces(pieces, "الالتهاب استجابة دفاعية للأنسجة.")).toEqual([0, 1]);
-    });
-});

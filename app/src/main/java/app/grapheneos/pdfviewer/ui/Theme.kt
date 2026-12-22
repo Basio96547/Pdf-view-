@@ -5,10 +5,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import app.grapheneos.pdfviewer.R
 
 /**
  * Monochrome "ink": the glass UI has no accent colour, controls take the colour of the text, like
@@ -59,10 +64,38 @@ private val DarkColors = darkColorScheme(
     error = Color(0xFFFF453A)
 )
 
+/**
+ * MiSans Arabic UI, the app's one typeface for Arabic and Latin text. It has a single weight; bold
+ * and semibold text is drawn from it by the system. The few symbols it lacks (such as $ % @) come
+ * from the system font.
+ */
+val AppFontFamily = FontFamily(Font(R.font.misans_arabic_ui, FontWeight.Normal))
+
+private val AppTypography = Typography().let { base ->
+    Typography(
+        displayLarge = base.displayLarge.copy(fontFamily = AppFontFamily),
+        displayMedium = base.displayMedium.copy(fontFamily = AppFontFamily),
+        displaySmall = base.displaySmall.copy(fontFamily = AppFontFamily),
+        headlineLarge = base.headlineLarge.copy(fontFamily = AppFontFamily),
+        headlineMedium = base.headlineMedium.copy(fontFamily = AppFontFamily),
+        headlineSmall = base.headlineSmall.copy(fontFamily = AppFontFamily),
+        titleLarge = base.titleLarge.copy(fontFamily = AppFontFamily),
+        titleMedium = base.titleMedium.copy(fontFamily = AppFontFamily),
+        titleSmall = base.titleSmall.copy(fontFamily = AppFontFamily),
+        bodyLarge = base.bodyLarge.copy(fontFamily = AppFontFamily),
+        bodyMedium = base.bodyMedium.copy(fontFamily = AppFontFamily),
+        bodySmall = base.bodySmall.copy(fontFamily = AppFontFamily),
+        labelLarge = base.labelLarge.copy(fontFamily = AppFontFamily),
+        labelMedium = base.labelMedium.copy(fontFamily = AppFontFamily),
+        labelSmall = base.labelSmall.copy(fontFamily = AppFontFamily)
+    )
+}
+
 @Composable
 fun PdfViewerTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        typography = AppTypography,
         content = content
     )
 }

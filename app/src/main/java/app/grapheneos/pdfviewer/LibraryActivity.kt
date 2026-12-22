@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -40,6 +41,7 @@ import app.grapheneos.pdfviewer.library.LibraryScreen
 import app.grapheneos.pdfviewer.library.LibraryViewModel
 import app.grapheneos.pdfviewer.library.PdfScanner
 import app.grapheneos.pdfviewer.ui.PdfViewerTheme
+import app.grapheneos.pdfviewer.ui.AutoRefreshRate
 
 /** Launcher screen: lists every PDF on the phone with a search bar. */
 class LibraryActivity : ComponentActivity() {
@@ -50,6 +52,7 @@ class LibraryActivity : ComponentActivity() {
     }
 
     private val viewModel: LibraryViewModel by viewModels()
+    private val refreshRate = AutoRefreshRate(this)
     private val aiViewModel: AiViewModel by viewModels()
     private var showAi by mutableStateOf(false)
     private var aiStartsReviewing by mutableStateOf(false)
@@ -138,6 +141,16 @@ class LibraryActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        refreshRate.onTouch(event)
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onDestroy() {
+        refreshRate.stop()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

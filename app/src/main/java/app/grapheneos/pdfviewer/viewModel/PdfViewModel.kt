@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import app.grapheneos.pdfviewer.R
 import app.grapheneos.pdfviewer.ReadingMode
 import app.grapheneos.pdfviewer.ReadingPrefs
+import app.grapheneos.pdfviewer.library.RecentFiles
 import app.grapheneos.pdfviewer.outline.OutlineNode
 import app.grapheneos.pdfviewer.properties.DEFAULT_VALUE
 import app.grapheneos.pdfviewer.properties.DocumentPropertiesRetriever
@@ -273,6 +274,8 @@ class PdfViewModel(
         identifyJob = viewModelScope.launch {
             val (info, resume) = withContext(Dispatchers.IO) {
                 val found = current?.let { DocKey.info(getApplication(), it) }
+                // Listed under "recently opened" on the library screen.
+                if (found != null && current != null) RecentFiles.record(getApplication(), found, current)
                 found to (startPage ?: found?.let { ReadingProgress.get(getApplication(), it.key)?.page })
             }
             // Another document was opened meanwhile: this answer is for the old one.

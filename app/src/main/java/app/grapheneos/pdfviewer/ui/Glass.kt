@@ -2,16 +2,10 @@ package app.grapheneos.pdfviewer.ui
 
 import android.view.WindowManager
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -184,8 +178,11 @@ fun Modifier.pressScale(interaction: MutableInteractionSource, pressedScale: Flo
 }
 
 /**
- * Calm, slowly drifting colour field the glass floats on. With a [backdrop], the field and
- * [content] are recorded for the [overlay]'s glass bars to blur; the overlay is drawn on top.
+ * Calm colour field the glass floats on. With a [backdrop], the field and [content] are recorded
+ * for the [overlay]'s glass bars to blur; the overlay is drawn on top.
+ *
+ * The field stands still: a drifting one redrew the whole screen and its blur on every frame, even
+ * with nothing else moving, which made scrolling stutter and drained the battery.
  */
 @Composable
 fun GlassBackdrop(
@@ -195,12 +192,7 @@ fun GlassBackdrop(
     content: @Composable BoxScope.() -> Unit
 ) {
     val dark = isSystemInDarkTheme()
-    val drift by rememberInfiniteTransition(label = "backdrop").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(16_000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "drift"
-    )
+    val drift = 0.5f
     val base = if (dark) {
         listOf(Color(0xFF0D1018), Color(0xFF151A27))
     } else {
