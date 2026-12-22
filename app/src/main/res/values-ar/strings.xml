@@ -311,4 +311,22 @@
     <string name="ai_voice_sample_en">Hello, this voice will read your lectures aloud.</string>
     <string name="ai_install_voice_done">ثُبّت الصوت، وصارت القراءة بصوت عالٍ ووضع الاستماع تستخدمه.</string>
     <string name="ai_install_voice_bad">هذا الملف لا يحتوي نموذج صوت (ملف ‎.onnx مع tokens.txt)</string>
+    <string name="search_document">ابحث في هذه المحاضرة</string>
+    <string name="search_document_hint">كلمة أو عبارة</string>
+    <string name="export_notes">تصدير مع التظليل والكتابة</string>
+    <string name="export_notes_done">حُفظت نسخة بملاحظاتك</string>
+    <string name="keep_screen_on">إبقاء الشاشة مضاءة أثناء القراءة</string>
+    <string name="menu_cards">بطاقاتي</string>
+    <string name="deck_title">البطاقات (%1$d)</string>
+    <string name="deck_search">ابحث في البطاقات</string>
+    <string name="deck_add">أضف بطاقة</string>
+    <string name="deck_edit">تعديل البطاقة</string>
+    <string name="deck_front">السؤال</string>
+    <string name="deck_back">الجواب</string>
+    <string name="deck_delete_confirm">اضغط مرة أخرى للحذف</string>
+    <string name="answers_title">الإجابات المحفوظة</string>
+    <string name="answers_empty">لا شيء محفوظ بعد. اضغط «حفظ» تحت أي إجابة من المساعد.</string>
+    <string name="answers_more">عرض الكل</string>
+    <string name="answers_less">عرض أقل</string>
+    <string name="answer_saved">حُفظ</string>
 </resources>

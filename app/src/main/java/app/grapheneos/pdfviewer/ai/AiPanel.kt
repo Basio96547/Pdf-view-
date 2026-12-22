@@ -1,5 +1,7 @@
 package app.grapheneos.pdfviewer.ai
 
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import app.grapheneos.pdfviewer.study.AnswerStore
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -981,7 +983,11 @@ private fun OutputSection(viewModel: AiViewModel, pageAccess: PageAccess?) {
                     if (out.pages.isNotEmpty() && jump != null) {
                         CitedPages(out.pages, onOpen = jump)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         GlassButton(
                             text = stringResource(if (speaking) R.string.ai_tool_stop_reading else R.string.ai_action_read),
                             icon = if (speaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
@@ -991,6 +997,16 @@ private fun OutputSection(viewModel: AiViewModel, pageAccess: PageAccess?) {
                             text = stringResource(R.string.ai_action_copy),
                             icon = Icons.Outlined.ContentCopy,
                             onClick = { copyToClipboard(context, out.text) }
+                        )
+                        val title = stringResource(out.titleRes)
+                        var saved by remember(out) { mutableStateOf(false) }
+                        GlassButton(
+                            text = stringResource(if (saved) R.string.answer_saved else R.string.action_save_short),
+                            icon = Icons.Outlined.BookmarkAdd,
+                            onClick = {
+                                if (!saved) AnswerStore(context.applicationContext).add(title, out.text)
+                                saved = true
+                            }
                         )
                     }
                 }

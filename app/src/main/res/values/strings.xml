@@ -293,4 +293,22 @@
     <string name="ai_voice_sample_en">Hello, this voice will read your lectures aloud.</string>
     <string name="ai_install_voice_done">Voice installed. Reading aloud and listen mode now use it.</string>
     <string name="ai_install_voice_bad">This archive has no voice model (a .onnx file with tokens.txt)</string>
+    <string name="search_document">Search in this lecture</string>
+    <string name="search_document_hint">Word or phrase</string>
+    <string name="export_notes">Export with highlights and ink</string>
+    <string name="export_notes_done">Copy with your notes saved</string>
+    <string name="keep_screen_on">Keep screen on while reading</string>
+    <string name="menu_cards">My cards</string>
+    <string name="deck_title">Cards (%1$d)</string>
+    <string name="deck_search">Search cards</string>
+    <string name="deck_add">Add a card</string>
+    <string name="deck_edit">Edit card</string>
+    <string name="deck_front">Question</string>
+    <string name="deck_back">Answer</string>
+    <string name="deck_delete_confirm">Tap again to delete</string>
+    <string name="answers_title">Saved answers</string>
+    <string name="answers_empty">Nothing saved yet. Use “Save” under an answer of the assistant.</string>
+    <string name="answers_more">Show all</string>
+    <string name="answers_less">Show less</string>
+    <string name="answer_saved">Saved</string>
 </resources>

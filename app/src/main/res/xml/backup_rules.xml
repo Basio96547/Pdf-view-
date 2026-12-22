@@ -2,6 +2,7 @@
 <!-- Android 11 and older. Only study data: installed models and voices are too large to back up. -->
 <full-backup-content>
     <include domain="file" path="deck.json" />
+    <include domain="file" path="answers.json" />
     <include domain="file" path="notes/" />
     <include domain="sharedpref" path="." />
 </full-backup-content>

@@ -337,6 +337,38 @@ class PdfViewModel(
         }
     }
 
+    /** Where the copy with notes is being written, and what has arrived of it. */
+    private var exportTarget: android.net.Uri? = null
+    private val exportBytes = java.io.ByteArrayOutputStream()
+
+    @Synchronized
+    fun startExport(target: android.net.Uri) {
+        exportTarget = target
+        exportBytes.reset()
+    }
+
+    @Synchronized
+    fun addExportChunk(base64: String) {
+        exportBytes.write(android.util.Base64.decode(base64, android.util.Base64.DEFAULT))
+    }
+
+    @Synchronized
+    fun finishExport(ok: Boolean) {
+        val target = exportTarget ?: return
+        exportTarget = null
+        val bytes = exportBytes.toByteArray()
+        exportBytes.reset()
+        viewModelScope.launch {
+            val saved = ok && withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openOutputStream(target, "wt")
+                        ?.use { it.write(bytes) } != null
+                }.getOrDefault(false)
+            }
+            postSnackbar(if (saved) R.string.export_notes_done else R.string.export_failed)
+        }
+    }
+
     private val _zoomRatio = MutableStateFlow(0f)
     val zoomRatio: StateFlow<Float> = _zoomRatio.asStateFlow()
     fun setZoomRatio(value: Float) { _zoomRatio.value = value }

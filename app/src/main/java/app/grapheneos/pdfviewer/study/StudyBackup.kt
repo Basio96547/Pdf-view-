@@ -19,7 +19,8 @@ data class StudyBackupFile(
     val created: Long = 0,
     val cards: List<Flashcard> = emptyList(),
     val notes: Map<String, DocNotes> = emptyMap(),
-    val progress: Map<String, ProgressEntry> = emptyMap()
+    val progress: Map<String, ProgressEntry> = emptyMap(),
+    val answers: List<SavedAnswer> = emptyList()
 ) {
     companion object {
         const val FORMAT = "pdfviewer-study-backup"
@@ -36,6 +37,7 @@ object StudyBackup {
         val backup = StudyBackupFile(
             created = System.currentTimeMillis(),
             cards = DeckStore(context).all(),
+            answers = AnswerStore(context).all(),
             notes = AnnotationStore(context).all().filterValues { !it.isEmpty },
             progress = ReadingProgress.all(context).mapValues { (_, p) -> ProgressEntry(p.page, p.pages, p.updated) }
         )
@@ -50,6 +52,8 @@ object StudyBackup {
         val backup = json.decodeFromString<StudyBackupFile>(text)
         require(backup.format == StudyBackupFile.FORMAT) { "Not a study backup" }
         val cards = DeckStore(context).merge(backup.cards)
+
+        AnswerStore(context).merge(backup.answers)
 
         val store = AnnotationStore(context)
         var documents = 0
