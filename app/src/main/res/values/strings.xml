@@ -358,4 +358,6 @@
     <string name="occlusion_save">Save cards (%1$d)</string>
     <string name="occlusion_saved">Picture cards added</string>
     <string name="occlusion_question">%1$s, page %2$d: what is hidden?</string>
+    <string name="ai_phone_voice">Use the phone’s voice</string>
+    <string name="ai_phone_voice_hint">For example Samsung’s, as chosen in the phone’s text-to-speech settings</string>
 </resources>

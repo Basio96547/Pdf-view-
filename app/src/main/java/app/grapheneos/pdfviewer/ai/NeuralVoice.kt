@@ -70,6 +70,14 @@ object VoiceStore {
         directory(context).listFiles { f -> f.isDirectory && !f.name.endsWith(".part") }
             ?.map(::InstalledVoice)?.filter { it.isUsable }?.maxByOrNull { it.dir.lastModified() }
 
+    /** Whether the user chose the phone's own voice over the installed one. */
+    fun usePhoneVoice(context: Context): Boolean =
+        context.getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean("use_phone_voice", false)
+
+    fun setUsePhoneVoice(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("voice", Context.MODE_PRIVATE).edit().putBoolean("use_phone_voice", enabled).apply()
+    }
+
     fun delete(context: Context) {
         NeuralVoice.release()
         directory(context).deleteRecursively()
@@ -230,6 +238,7 @@ object NeuralVoice {
 
     /** The installed voice, when there is one that speaks the language of [text]. */
     fun voiceFor(context: Context, text: String): InstalledVoice? {
+        if (VoiceStore.usePhoneVoice(context)) return null
         val voice = VoiceStore.installed(context) ?: return null
         return if (voice.isArabic == AiPrompts.isArabic(text)) voice else null
     }

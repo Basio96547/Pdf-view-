@@ -376,4 +376,6 @@
     <string name="occlusion_save">احفظ البطاقات (%1$d)</string>
     <string name="occlusion_saved">أُضيفت بطاقات الصورة</string>
     <string name="occlusion_question">%1$s، صفحة %2$d: ما المخفي؟</string>
+    <string name="ai_phone_voice">استخدم صوت الهاتف</string>
+    <string name="ai_phone_voice_hint">مثل صوت سامسونج، حسب ما تختاره في إعدادات تحويل النص إلى كلام</string>
 </resources>

@@ -286,6 +286,7 @@ private fun ModelPill(viewModel: AiViewModel) {
     val speechModel by viewModel.speechModel.collectAsStateWithLifecycle()
     val voice by viewModel.voice.collectAsStateWithLifecycle()
     val autoTashkeel by viewModel.autoTashkeel.collectAsStateWithLifecycle()
+    val usePhoneVoice by viewModel.usePhoneVoice.collectAsStateWithLifecycle()
     val useGpu by viewModel.useGpu.collectAsStateWithLifecycle()
     val gpuLimit by viewModel.gpuLimit.collectAsStateWithLifecycle()
     val sleepEnabled by viewModel.sleepEnabled.collectAsStateWithLifecycle()
@@ -578,7 +579,21 @@ private fun ModelPill(viewModel: AiViewModel) {
                                 )
                             }
                         }
-                        if (installed.isArabic) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(start = 44.dp, end = 10.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.ai_phone_voice), style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    stringResource(R.string.ai_phone_voice_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(checked = usePhoneVoice, onCheckedChange = viewModel::setUsePhoneVoice)
+                        }
+                        if (installed.isArabic && !usePhoneVoice) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth().padding(start = 44.dp, end = 10.dp)

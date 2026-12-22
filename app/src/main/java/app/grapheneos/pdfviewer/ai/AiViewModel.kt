@@ -162,6 +162,15 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         _autoTashkeel.value = enabled
     }
 
+    /** Reads with the phone's own voice, keeping the installed one for later. */
+    private val _usePhoneVoice = MutableStateFlow(VoiceStore.usePhoneVoice(app))
+    val usePhoneVoice: StateFlow<Boolean> = _usePhoneVoice.asStateFlow()
+    fun setUsePhoneVoice(enabled: Boolean) {
+        tts.stop()
+        VoiceStore.setUsePhoneVoice(app, enabled)
+        _usePhoneVoice.value = enabled
+    }
+
     fun deleteVoice() {
         tts.stop()
         VoiceStore.delete(app)
