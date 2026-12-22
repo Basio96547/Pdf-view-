@@ -53,7 +53,7 @@ object StudyBackup {
 
         val store = AnnotationStore(context)
         var documents = 0
-        for ((key, incoming) in backup.notes) {
+        for ((key, incoming) in backup.notes) synchronized(SafeFile) {
             val current = store.load(key)
             val known = current.highlights.map { it.id }.toSet()
             val merged = current.copy(

@@ -60,31 +60,26 @@ data class DocNotes(
 class AnnotationStore(context: Context) {
     private val dir = File(context.filesDir, "notes").apply { mkdirs() }
 
-    fun load(key: String): DocNotes = try {
-        val file = File(dir, "$key.json")
-        if (file.exists()) json.decodeFromString<DocNotes>(file.readText()) else DocNotes()
-    } catch (_: Exception) {
-        DocNotes()
-    }
+    private fun fileOf(key: String) = File(dir, "$key.json")
+
+    fun load(key: String): DocNotes =
+        SafeFile.read(fileOf(key)) { json.decodeFromString<DocNotes>(it) } ?: DocNotes()
 
     fun save(key: String, notes: DocNotes) {
-        val file = File(dir, "$key.json")
         if (notes.isEmpty) {
-            file.delete()
-            return
-        }
-        val temp = File(dir, "$key.json.tmp")
-        temp.writeText(json.encodeToString(notes))
-        if (!temp.renameTo(file)) {
-            file.writeText(temp.readText())
-            temp.delete()
+            SafeFile.delete(fileOf(key))
+        } else {
+            SafeFile.write(fileOf(key), json.encodeToString(notes))
         }
     }
 
     /** All documents that have notes, by key. Used by backup. */
     fun all(): Map<String, DocNotes> =
-        dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
-            .associate { it.name.removeSuffix(".json") to load(it.name.removeSuffix(".json")) }
+        dir.list().orEmpty()
+            .filter { it.endsWith(".json") || it.endsWith(".json.bak") }
+            .map { it.removeSuffix(".bak").removeSuffix(".json") }
+            .distinct()
+            .associateWith { load(it) }
 
     companion object {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -110,11 +105,20 @@ class NotesController(context: Context) {
         _notes.value = info?.let { store.load(it.key).copy(name = it.name) } ?: DocNotes()
     }
 
+    /** Reads the notes again, after another screen of the app may have changed them. */
+    fun reload() = synchronized(lock) {
+        val current = key ?: return@synchronized
+        _notes.value = store.load(current).copy(name = _notes.value.name)
+    }
+
     private fun update(change: (DocNotes) -> DocNotes): Unit = synchronized(lock) {
         val current = key ?: return
-        val updated = change(_notes.value).copy(updated = System.currentTimeMillis())
+        // The change is applied to what is saved now, not to the copy read when the lecture opened.
+        val updated = synchronized(SafeFile) {
+            val saved = store.load(current).copy(name = _notes.value.name)
+            change(saved).copy(updated = System.currentTimeMillis()).also { store.save(current, it) }
+        }
         _notes.value = updated
-        store.save(current, updated)
     }
 
     fun addHighlight(page: Int, text: String, rects: List<List<Float>>, color: HighlightColor): Highlight {

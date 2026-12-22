@@ -131,6 +131,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.grapheneos.pdfviewer.PdfJsChannel.Companion.MAX_ZOOM_RATIO
@@ -570,6 +571,15 @@ fun PdfViewerScreen(
         if (documentLoaded) {
             webView?.evaluateJavascript("setTrimMargins($trimMargins)", null)
         }
+    }
+
+    // Another window on the same lecture, or a restore, may have changed the notes.
+    LifecycleResumeEffect(webView, documentLoaded) {
+        if (documentLoaded) {
+            viewModel.notes.reload()
+            webView?.evaluateJavascript("refreshMarks()", null)
+        }
+        onPauseOrDispose { }
     }
 
     LaunchedEffect(ink, webView, documentLoaded) {

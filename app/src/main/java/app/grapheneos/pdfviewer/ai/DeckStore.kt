@@ -1,6 +1,7 @@
 package app.grapheneos.pdfviewer.ai
 
 import android.content.Context
+import app.grapheneos.pdfviewer.study.SafeFile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -16,7 +17,8 @@ class DeckStore(context: Context) {
     private val appContext = context.applicationContext
     private val file = File(context.filesDir, "deck.json")
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
-    private val lock = Any()
+    // Shared by every instance: the reader, the assistant and the widget each make their own.
+    private val lock = SafeFile
 
     fun all(): List<Flashcard> = synchronized(lock) { read() }
 
@@ -55,19 +57,11 @@ class DeckStore(context: Context) {
         added
     }
 
-    private fun read(): List<Flashcard> = try {
-        if (file.exists()) json.decodeFromString<DeckFile>(file.readText()).cards else emptyList()
-    } catch (_: Exception) {
-        emptyList()
-    }
+    private fun read(): List<Flashcard> =
+        SafeFile.read(file) { json.decodeFromString<DeckFile>(it).cards } ?: emptyList()
 
     private fun write(cards: List<Flashcard>) {
-        val temp = File(file.parentFile, "deck.json.tmp")
-        temp.writeText(json.encodeToString(DeckFile(cards)))
-        if (!temp.renameTo(file)) {
-            file.writeText(temp.readText())
-            temp.delete()
-        }
+        SafeFile.write(file, json.encodeToString(DeckFile(cards)))
         // The home screen widget shows how many cards are due.
         app.grapheneos.pdfviewer.study.ReviewWidget.update(appContext)
     }

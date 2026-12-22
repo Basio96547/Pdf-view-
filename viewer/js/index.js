@@ -848,6 +848,7 @@ globalThis.loadDocument = function () {
         cropBoxes.clear();
         ocrResults.clear();
         annotations.reset();
+        annotations.clearHistory();
         trimMargins = channel.getTrimMargins();
         orientationDegrees = channel.getDocumentOrientationDegrees();
         channel.setNumPages(pdfDoc.numPages);

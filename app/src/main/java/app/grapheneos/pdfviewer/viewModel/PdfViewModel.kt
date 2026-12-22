@@ -17,6 +17,7 @@ import app.grapheneos.pdfviewer.properties.DEFAULT_VALUE
 import app.grapheneos.pdfviewer.properties.DocumentPropertiesRetriever
 import app.grapheneos.pdfviewer.properties.DocumentProperty
 import app.grapheneos.pdfviewer.search.SearchIndex
+import app.grapheneos.pdfviewer.study.DocIdentity
 import app.grapheneos.pdfviewer.study.DocInfo
 import app.grapheneos.pdfviewer.study.DocKey
 import app.grapheneos.pdfviewer.study.NotesController
@@ -274,6 +275,12 @@ class PdfViewModel(
         identifyJob = viewModelScope.launch {
             val (info, resume) = withContext(Dispatchers.IO) {
                 val found = current?.let { DocKey.info(getApplication(), it) }
+                // A renamed lecture gets its notes and position back.
+                if (found != null && current != null) {
+                    DocIdentity.fingerprint(getApplication(), current)?.let {
+                        DocIdentity.adopt(getApplication(), found.key, it)
+                    }
+                }
                 // Listed under "recently opened" on the library screen.
                 if (found != null && current != null) RecentFiles.record(getApplication(), found, current)
                 found to (startPage ?: found?.let { ReadingProgress.get(getApplication(), it.key)?.page })
