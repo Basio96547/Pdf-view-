@@ -6,6 +6,7 @@
 
 import {
     HIGHLIGHT_COLORS,
+    createInkHistory,
     pdfRectToCss,
     selectionToPdfRects,
     strokeHits,
@@ -54,6 +55,7 @@ export function createAnnotationLayers({ currentPage, textLayer }) {
     let drawing = null;
     let panning = null;
     let lastMarkTap = null;
+    const history = createInkHistory();
 
     function load(state) {
         state.highlights = readJson(channel.getMarks(state.number), []);
@@ -192,9 +194,14 @@ export function createAnnotationLayers({ currentPage, textLayer }) {
     }
 
     function erase(state, point) {
-        const before = state.strokes.length;
-        state.strokes = state.strokes.filter((stroke) => !strokeHits(stroke.points, point[0], point[1], ERASER_RADIUS));
-        if (state.strokes.length !== before) {
+        const before = state.strokes;
+        state.strokes = before.filter((stroke) => !strokeHits(stroke.points, point[0], point[1], ERASER_RADIUS));
+        if (state.strokes.length !== before.length) {
+            // One eraser gesture is one step to undo.
+            if (!drawing.recorded) {
+                history.record(state.number, before);
+                drawing.recorded = true;
+            }
             drawInk(state);
             saveInk(state);
         }
@@ -270,6 +277,7 @@ export function createAnnotationLayers({ currentPage, textLayer }) {
                 stroke.points = thinPoints(stroke.points, 0.35).map((v) => Math.round(v * 100) / 100);
                 delete stroke.id;
                 delete stroke.page;
+                history.record(state.number, state.strokes);
                 state.strokes.push(stroke);
                 drawInk(state);
                 saveInk(state);
@@ -330,7 +338,25 @@ export function createAnnotationLayers({ currentPage, textLayer }) {
             }
         },
 
+        /** Forgets what can be undone, for another document. */
+        clearHistory() {
+            history.clear();
+        },
+
         undoInk() {
+            const change = history.take();
+            if (change !== null) {
+                const changed = pages.get(change.page);
+                if (changed === undefined) {
+                    channel.setInk(change.page, JSON.stringify(change.strokes));
+                } else {
+                    changed.strokes = change.strokes;
+                    drawInk(changed);
+                    saveInk(changed);
+                }
+                return true;
+            }
+            // Nothing drawn since the lecture opened: take strokes off the page on screen.
             const state = pages.get(currentPage());
             if (state === undefined || state.strokes.length === 0) {
                 return false;
@@ -346,6 +372,10 @@ export function createAnnotationLayers({ currentPage, textLayer }) {
             if (state === undefined) {
                 return;
             }
+            if (state.strokes.length === 0) {
+                return;
+            }
+            history.record(state.number, state.strokes);
             state.strokes = [];
             drawInk(state);
             saveInk(state);

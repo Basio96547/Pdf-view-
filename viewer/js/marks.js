@@ -131,3 +131,25 @@ export function thinPoints(points, minDistance) {
     return out;
 }
 
+
+/**
+ * What the pen changed, newest last, so that undo takes back the last change wherever it was
+ * made. Each entry holds a page's strokes as they were before the change.
+ */
+export function createInkHistory(limit = 100) {
+    const entries = [];
+    return {
+        record(page, strokes) {
+            entries.push({ page, strokes: strokes.slice() });
+            if (entries.length > limit) {
+                entries.shift();
+            }
+        },
+        take() {
+            return entries.pop() ?? null;
+        },
+        clear() {
+            entries.length = 0;
+        },
+    };
+}

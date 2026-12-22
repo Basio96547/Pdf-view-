@@ -51,6 +51,13 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
         viewModel.notes.setInkJson(page, strokes)
     }
 
+    /** A piece of the exported copy (see exportWithNotes in the viewer). */
+    @JavascriptInterface
+    fun exportChunk(base64: String) = viewModel.addExportChunk(base64)
+
+    @JavascriptInterface
+    fun exportDone(ok: Boolean) = viewModel.finishExport(ok)
+
     @JavascriptInterface
     fun getZoomRatio(): Float = viewModel.zoomRatio.value
 

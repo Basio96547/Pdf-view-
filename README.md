@@ -95,6 +95,13 @@ npm test
   - The reader opens where you stopped; the library shows how far each lecture has been read.
   - A quiz question answered wrongly becomes a flashcard. Daily review reminder, a home screen widget
     with the cards due, a JSON backup / restore of cards, notes and progress.
+- **Subjects and exams** (library menu → *My subjects*): group a course's lectures, search and ask across all of
+  them, analyze past-exam questions (typed or photographed) to find the answering pages and the most asked ones,
+  sit a timed practice exam from the saved quiz questions, and follow a daily plan until the exam date.
+- **Pharmacy helpers:** *Drug cards* in the AI panel (class, mechanism, uses, adverse effects and interactions with
+  the page number, to be checked against it) and *Hide parts to memorize* in the viewer menu for picture cards.
+- **Also:** search inside the open lecture, card management, saved answers, export of a PDF with highlights and
+  ink, and keep screen on.
 - **Installable neural voice**: reading aloud and listen mode can use a Piper / VITS voice installed
   from the phone's storage (a sherpa-onnx voice archive, `.tar.bz2` or `.zip`), run fully offline with
   [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 1.13.8 (Apache-2.0, the last release with espeak-ng).

@@ -1,6 +1,8 @@
 package app.grapheneos.pdfviewer.ai
 
+import app.grapheneos.pdfviewer.study.CardImages
 import android.content.Context
+import app.grapheneos.pdfviewer.study.SafeFile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -16,20 +18,21 @@ class DeckStore(context: Context) {
     private val appContext = context.applicationContext
     private val file = File(context.filesDir, "deck.json")
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
-    private val lock = Any()
+    // Shared by every instance: the reader, the assistant and the widget each make their own.
+    private val lock = SafeFile
 
     fun all(): List<Flashcard> = synchronized(lock) { read() }
 
     fun dueCards(now: Long): List<Flashcard> =
         all().filter { it.due <= now }.sortedBy { it.due }
 
-    fun add(drafts: List<CardDraft>, tag: String = ""): Int = synchronized(lock) {
+    fun add(drafts: List<CardDraft>, tag: String = "", source: String = ""): Int = synchronized(lock) {
         val existing = read()
         val known = existing.map { it.front.trim().lowercase() }.toSet()
         val fresh = drafts
             .filter { it.front.trim().lowercase() !in known }
             .distinctBy { it.front.trim().lowercase() }
-            .map { Flashcard(id = UUID.randomUUID().toString(), front = it.front.trim(), back = it.back.trim(), tag = tag) }
+            .map { Flashcard(id = UUID.randomUUID().toString(), front = it.front.trim(), back = it.back.trim(), tag = tag, source = source) }
         if (fresh.isNotEmpty()) write(existing + fresh)
         fresh.size
     }
@@ -38,8 +41,19 @@ class DeckStore(context: Context) {
         write(read().map { if (it.id == card.id) card else it })
     }
 
+    /** Adds cards as they are; used for picture cards, whose questions read alike. */
+    fun addCards(cards: List<Flashcard>) = synchronized(lock) {
+        write(read() + cards)
+    }
+
     fun delete(id: String) = synchronized(lock) {
-        write(read().filterNot { it.id == id })
+        val cards = read()
+        val gone = cards.firstOrNull { it.id == id } ?: return@synchronized
+        val rest = cards.filterNot { it.id == id }
+        write(rest)
+        if (gone.image.isNotEmpty() && rest.none { it.image == gone.image }) {
+            CardImages.file(appContext, gone.image).delete()
+        }
     }
 
     /** Adds cards from a backup; a card already in the deck (same id) keeps its newer review state. */
@@ -55,19 +69,11 @@ class DeckStore(context: Context) {
         added
     }
 
-    private fun read(): List<Flashcard> = try {
-        if (file.exists()) json.decodeFromString<DeckFile>(file.readText()).cards else emptyList()
-    } catch (_: Exception) {
-        emptyList()
-    }
+    private fun read(): List<Flashcard> =
+        SafeFile.read(file) { json.decodeFromString<DeckFile>(it).cards } ?: emptyList()
 
     private fun write(cards: List<Flashcard>) {
-        val temp = File(file.parentFile, "deck.json.tmp")
-        temp.writeText(json.encodeToString(DeckFile(cards)))
-        if (!temp.renameTo(file)) {
-            file.writeText(temp.readText())
-            temp.delete()
-        }
+        SafeFile.write(file, json.encodeToString(DeckFile(cards)))
         // The home screen widget shows how many cards are due.
         app.grapheneos.pdfviewer.study.ReviewWidget.update(appContext)
     }

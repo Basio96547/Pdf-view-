@@ -45,4 +45,12 @@ object ReadingPrefs {
             .putBoolean(KEY_TRIM_MARGINS, enabled)
             .apply()
     }
+
+    fun loadKeepScreenOn(context: Context): Boolean =
+        context.getSharedPreferences("reading", Context.MODE_PRIVATE).getBoolean("keep_screen_on", true)
+
+    fun saveKeepScreenOn(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("reading", Context.MODE_PRIVATE).edit()
+            .putBoolean("keep_screen_on", enabled).apply()
+    }
 }

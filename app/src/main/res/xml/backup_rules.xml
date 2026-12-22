@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. Only study data: installed models and voices are too large to back up. -->
+<full-backup-content>
+    <include domain="file" path="deck.json" />
+    <include domain="file" path="answers.json" />
+    <include domain="file" path="subjects.json" />
+    <include domain="file" path="questions.json" />
+    <include domain="file" path="card_images/" />
+    <include domain="file" path="notes/" />
+    <include domain="sharedpref" path="." />
+</full-backup-content>

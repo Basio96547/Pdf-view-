@@ -1,5 +1,10 @@
 package app.grapheneos.pdfviewer
 
+import androidx.compose.material.icons.outlined.School
+import app.grapheneos.pdfviewer.study.SubjectsScreen
+import androidx.compose.material.icons.outlined.Bookmarks
+import app.grapheneos.pdfviewer.study.DeckScreen
+import app.grapheneos.pdfviewer.study.AnswersScreen
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -57,6 +62,9 @@ class LibraryActivity : ComponentActivity() {
     private var showAi by mutableStateOf(false)
     private var aiStartsReviewing by mutableStateOf(false)
     private var showReminder by mutableStateOf(false)
+    private var showDeck by mutableStateOf(false)
+    private var showSubjects by mutableStateOf(false)
+    private var showAnswers by mutableStateOf(false)
     private var hasAccess by mutableStateOf(false)
 
     private val requestStoragePermission =
@@ -105,6 +113,9 @@ class LibraryActivity : ComponentActivity() {
                     onOpenAtPage = { uri, page -> openPdf(uri, page) },
                     menuItems = listOf(
                         LibraryMenuItem(getString(R.string.menu_review), Icons.Outlined.Style) { openReview() },
+                        LibraryMenuItem(getString(R.string.subjects_title), Icons.Outlined.School) { showSubjects = true },
+                        LibraryMenuItem(getString(R.string.menu_cards), Icons.Outlined.Style) { showDeck = true },
+                        LibraryMenuItem(getString(R.string.answers_title), Icons.Outlined.Bookmarks) { showAnswers = true },
                         LibraryMenuItem(getString(R.string.menu_reminder), Icons.Outlined.NotificationsActive) {
                             showReminder = true
                         },
@@ -124,6 +135,15 @@ class LibraryActivity : ComponentActivity() {
                         startReviewing = aiStartsReviewing
                     )
                 }
+                if (showSubjects) {
+                    SubjectsScreen(
+                        files = viewModel.everyFile,
+                        onOpen = { uri, page -> openPdf(uri, page) },
+                        onDismiss = { showSubjects = false }
+                    )
+                }
+                if (showDeck) DeckScreen(onDismiss = { showDeck = false }, onChanged = aiViewModel::refreshDeck)
+                if (showAnswers) AnswersScreen(onDismiss = { showAnswers = false })
                 if (showReminder) {
                     ReminderDialog(
                         initial = ReviewReminder.settings(this),

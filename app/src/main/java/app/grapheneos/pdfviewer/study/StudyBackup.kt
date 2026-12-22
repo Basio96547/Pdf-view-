@@ -1,5 +1,6 @@
 package app.grapheneos.pdfviewer.study
 
+import android.util.Base64
 import android.content.Context
 import app.grapheneos.pdfviewer.ai.DeckStore
 import app.grapheneos.pdfviewer.ai.Flashcard
@@ -19,7 +20,12 @@ data class StudyBackupFile(
     val created: Long = 0,
     val cards: List<Flashcard> = emptyList(),
     val notes: Map<String, DocNotes> = emptyMap(),
-    val progress: Map<String, ProgressEntry> = emptyMap()
+    val progress: Map<String, ProgressEntry> = emptyMap(),
+    val answers: List<SavedAnswer> = emptyList(),
+    val subjects: List<Subject> = emptyList(),
+    val questions: List<BankQuestion> = emptyList(),
+    /** Pictures of picture cards, Base64 by file name. */
+    val images: Map<String, String> = emptyMap()
 ) {
     companion object {
         const val FORMAT = "pdfviewer-study-backup"
@@ -36,6 +42,12 @@ object StudyBackup {
         val backup = StudyBackupFile(
             created = System.currentTimeMillis(),
             cards = DeckStore(context).all(),
+            answers = AnswerStore(context).all(),
+            subjects = SubjectStore(context).all(),
+            questions = QuestionBank(context).all(),
+            images = DeckStore(context).all().map { it.image }.filter { it.isNotEmpty() }.distinct()
+                .filter { CardImages.file(context, it).isFile }
+                .associateWith { Base64.encodeToString(CardImages.file(context, it).readBytes(), Base64.NO_WRAP) },
             notes = AnnotationStore(context).all().filterValues { !it.isEmpty },
             progress = ReadingProgress.all(context).mapValues { (_, p) -> ProgressEntry(p.page, p.pages, p.updated) }
         )
@@ -51,9 +63,17 @@ object StudyBackup {
         require(backup.format == StudyBackupFile.FORMAT) { "Not a study backup" }
         val cards = DeckStore(context).merge(backup.cards)
 
+        AnswerStore(context).merge(backup.answers)
+        SubjectStore(context).merge(backup.subjects)
+        QuestionBank(context).add(backup.questions)
+        for ((name, data) in backup.images) {
+            val file = CardImages.file(context, name)
+            if (!file.exists()) file.writeBytes(Base64.decode(data, Base64.DEFAULT))
+        }
+
         val store = AnnotationStore(context)
         var documents = 0
-        for ((key, incoming) in backup.notes) {
+        for ((key, incoming) in backup.notes) synchronized(SafeFile) {
             val current = store.load(key)
             val known = current.highlights.map { it.id }.toSet()
             val merged = current.copy(

@@ -17,6 +17,7 @@ import app.grapheneos.pdfviewer.properties.DEFAULT_VALUE
 import app.grapheneos.pdfviewer.properties.DocumentPropertiesRetriever
 import app.grapheneos.pdfviewer.properties.DocumentProperty
 import app.grapheneos.pdfviewer.search.SearchIndex
+import app.grapheneos.pdfviewer.study.DocIdentity
 import app.grapheneos.pdfviewer.study.DocInfo
 import app.grapheneos.pdfviewer.study.DocKey
 import app.grapheneos.pdfviewer.study.NotesController
@@ -274,6 +275,12 @@ class PdfViewModel(
         identifyJob = viewModelScope.launch {
             val (info, resume) = withContext(Dispatchers.IO) {
                 val found = current?.let { DocKey.info(getApplication(), it) }
+                // A renamed lecture gets its notes and position back.
+                if (found != null && current != null) {
+                    DocIdentity.fingerprint(getApplication(), current)?.let {
+                        DocIdentity.adopt(getApplication(), found.key, it)
+                    }
+                }
                 // Listed under "recently opened" on the library screen.
                 if (found != null && current != null) RecentFiles.record(getApplication(), found, current)
                 found to (startPage ?: found?.let { ReadingProgress.get(getApplication(), it.key)?.page })
@@ -327,6 +334,38 @@ class PdfViewModel(
                     withContext(Dispatchers.IO) { ReadingProgress.save(getApplication(), info.key, p, n) }
                 }
             }
+        }
+    }
+
+    /** Where the copy with notes is being written, and what has arrived of it. */
+    private var exportTarget: android.net.Uri? = null
+    private val exportBytes = java.io.ByteArrayOutputStream()
+
+    @Synchronized
+    fun startExport(target: android.net.Uri) {
+        exportTarget = target
+        exportBytes.reset()
+    }
+
+    @Synchronized
+    fun addExportChunk(base64: String) {
+        exportBytes.write(android.util.Base64.decode(base64, android.util.Base64.DEFAULT))
+    }
+
+    @Synchronized
+    fun finishExport(ok: Boolean) {
+        val target = exportTarget ?: return
+        exportTarget = null
+        val bytes = exportBytes.toByteArray()
+        exportBytes.reset()
+        viewModelScope.launch {
+            val saved = ok && withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openOutputStream(target, "wt")
+                        ?.use { it.write(bytes) } != null
+                }.getOrDefault(false)
+            }
+            postSnackbar(if (saved) R.string.export_notes_done else R.string.export_failed)
         }
     }
 

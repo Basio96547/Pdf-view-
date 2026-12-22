@@ -12,6 +12,7 @@ import { rememberSpanPieces } from "./text.js";
 import { dropCoveredLines, fillOcrLayer, parseOcrLines } from "./ocr.js";
 import { contentBounds, cropViewBox } from "./trim.js";
 import { createAnnotationLayers } from "./annotations.js";
+import { saveWithNotes } from "./export.js";
 import { guardSelection, selectedText } from "./selection.js";
 import { anchoredScroll, isFar, mostVisible, renderOrder, visibleRange, zoomTransform } from "./pages.js";
 
@@ -848,6 +849,7 @@ globalThis.loadDocument = function () {
         cropBoxes.clear();
         ocrResults.clear();
         annotations.reset();
+        annotations.clearHistory();
         trimMargins = channel.getTrimMargins();
         orientationDegrees = channel.getDocumentOrientationDegrees();
         channel.setNumPages(pdfDoc.numPages);
@@ -1011,4 +1013,28 @@ globalThis.takeMarkTap = function () {
 /** Marks the sentence being read aloud on the page. */
 globalThis.markSpoken = function (sentence) {
     return annotations.markSpoken(sentence);
+};
+
+/** Sends the app a copy of the document with the highlights and handwriting written into it. */
+globalThis.exportWithNotes = async function () {
+    try {
+        const bytes = await saveWithNotes(pdfDoc, (page) => ({
+            highlights: JSON.parse(channel.getMarks(page)),
+            strokes: JSON.parse(channel.getInk(page)),
+        }));
+        // Sent in pieces: one huge string would not fit through the bridge.
+        const size = 3 * 256 * 1024;
+        for (let start = 0; start < bytes.length; start += size) {
+            const piece = bytes.subarray(start, start + size);
+            let binary = "";
+            for (let i = 0; i < piece.length; i += 0x8000) {
+                binary += String.fromCharCode(...piece.subarray(i, i + 0x8000));
+            }
+            channel.exportChunk(btoa(binary));
+        }
+        channel.exportDone(true);
+    } catch (error) {
+        console.log("export error: " + error);
+        channel.exportDone(false);
+    }
 };

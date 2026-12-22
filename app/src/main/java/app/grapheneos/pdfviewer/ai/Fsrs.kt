@@ -22,7 +22,12 @@ data class Flashcard(
     val lapses: Int = 0,
     val lastReview: Long = 0L,
     /** Where the card came from: empty, or "mistake" for a quiz question answered wrongly. */
-    val tag: String = ""
+    val tag: String = "",
+    /** Name of the lecture the card was made from, when known. */
+    val source: String = "",
+    /** A page picture (see CardImages) with the part [mask] hidden: left, top, width, height in 0..1. */
+    val image: String = "",
+    val mask: List<Float> = emptyList()
 ) {
     val isNew: Boolean get() = reps == 0
 }

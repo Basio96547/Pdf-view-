@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+    createInkHistory,
     mergeLineRects,
     pdfRectToCss,
     selectionToPdfRects,
@@ -54,3 +55,24 @@ describe("thinPoints", () => {
     });
 });
 
+
+describe("ink history", () => {
+    it("takes back the latest change, on whichever page it was", () => {
+        const history = createInkHistory();
+        history.record(2, []);
+        history.record(1, ["a"]);
+        expect(history.take()).toEqual({ page: 1, strokes: ["a"] });
+        expect(history.take()).toEqual({ page: 2, strokes: [] });
+        expect(history.take()).toBeNull();
+    });
+
+    it("keeps a copy of the strokes and only the newest changes", () => {
+        const history = createInkHistory(1);
+        const strokes = ["a"];
+        history.record(1, ["old"]);
+        history.record(3, strokes);
+        strokes.push("b");
+        expect(history.take()).toEqual({ page: 3, strokes: ["a"] });
+        expect(history.take()).toBeNull();
+    });
+});

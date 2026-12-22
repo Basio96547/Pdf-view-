@@ -1,5 +1,7 @@
 package app.grapheneos.pdfviewer
 
+import app.grapheneos.pdfviewer.study.OcclusionScreen
+import app.grapheneos.pdfviewer.search.DocumentSearchScreen
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -130,6 +132,7 @@ import androidx.core.os.ConfigurationCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -313,6 +316,21 @@ fun PdfViewerScreen(
     val listen by ListenPlayer.state.collectAsStateWithLifecycle()
     var editingHighlight by remember { mutableStateOf<Highlight?>(null) }
     var showNotes by rememberSaveable { mutableStateOf(false) }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var showOcclusion by rememberSaveable { mutableStateOf(false) }
+    var keepScreenOn by remember { mutableStateOf(ReadingPrefs.loadKeepScreenOn(context)) }
+    DisposableEffect(view, keepScreenOn) {
+        view.keepScreenOn = keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(PDF_MIME)
+    ) { target ->
+        if (target != null) {
+            viewModel.startExport(target)
+            webView?.evaluateJavascript("exportWithNotes()", null)
+        }
+    }
     val runScript: (String) -> Unit = { js -> webView?.let { wv -> wv.post { wv.evaluateJavascript(js, null) } } }
     val currentRunScript by rememberUpdatedState(runScript)
     val pageAccess = remember(webView) {
@@ -333,6 +351,7 @@ fun PdfViewerScreen(
                 }
             },
             pagesText = { viewModel.allPagesText { js -> currentRunScript(js) } },
+            lecture = { viewModel.docInfo },
             jumpToPage = { target ->
                 showAi = false
                 jumpToPage(viewModel, webView, target)
@@ -572,6 +591,15 @@ fun PdfViewerScreen(
         }
     }
 
+    // Another window on the same lecture, or a restore, may have changed the notes.
+    LifecycleResumeEffect(webView, documentLoaded) {
+        if (documentLoaded) {
+            viewModel.notes.reload()
+            webView?.evaluateJavascript("refreshMarks()", null)
+        }
+        onPauseOrDispose { }
+    }
+
     LaunchedEffect(ink, webView, documentLoaded) {
         if (documentLoaded) {
             webView?.evaluateJavascript(
@@ -738,6 +766,11 @@ fun PdfViewerScreen(
                     saveAsLauncher.launch(intent)
                 },
                 onDocumentProperties = { showDocProperties = true },
+                extraItems = listOf(
+                    R.string.search_document to { showSearch = true },
+                    R.string.occlusion_title to { showOcclusion = true },
+                    R.string.export_notes to { exportLauncher.launch(documentName) }
+                ),
                 onToggleTextLayer = {
                     webView?.evaluateJavascript("toggleTextLayerVisibility()", null)
                 },
@@ -888,13 +921,40 @@ fun PdfViewerScreen(
                 viewModel.notes.editHighlight(highlight.id, note = note)
                 val back = note.ifBlank { resources.getString(R.string.highlight_card_source, displayName, highlight.page) }
                 ocrScope.launch(Dispatchers.IO) {
-                    DeckStore(appContext).add(listOf(CardDraft(highlight.text, back)))
+                    DeckStore(appContext).add(listOf(CardDraft(highlight.text, back)), source = viewModel.docInfo?.name.orEmpty())
                     aiViewModel.refreshDeck()
                     viewModel.postSnackbar(cardAdded)
                 }
                 editingHighlight = null
             },
             onDismiss = { editingHighlight = null }
+        )
+    }
+
+    if (showSearch && documentLoaded) {
+        DocumentSearchScreen(
+            loadPages = { viewModel.allPagesText(runScript) },
+            onOpenPage = { target ->
+                showSearch = false
+                jumpToPage(viewModel, webView, target)
+            },
+            onDismiss = { showSearch = false }
+        )
+    }
+
+    if (showOcclusion && documentLoaded) {
+        val saved = stringResource(R.string.occlusion_saved)
+        OcclusionScreen(
+            page = page,
+            lecture = viewModel.docInfo?.name ?: displayName,
+            loadImage = {
+                viewModel.pageContent.requestImage(1600) { js -> webView?.post { webView?.evaluateJavascript(js, null) } }
+            },
+            onSaved = {
+                aiViewModel.refreshDeck()
+                viewModel.postSnackbar(saved)
+            },
+            onDismiss = { showOcclusion = false }
         )
     }
 
@@ -924,6 +984,11 @@ fun PdfViewerScreen(
             selected = readingMode,
             trimMargins = trimMargins,
             onTrimMarginsChange = viewModel::setTrimMargins,
+            keepScreenOn = keepScreenOn,
+            onKeepScreenOnChange = {
+                keepScreenOn = it
+                ReadingPrefs.saveKeepScreenOn(context, it)
+            },
             onSelect = { mode ->
                 showReadingMode = false
                 viewModel.setReadingMode(mode)
@@ -1171,6 +1236,7 @@ private fun PdfTopAppBar(
     onShare: () -> Unit,
     onSaveAs: () -> Unit,
     onDocumentProperties: () -> Unit,
+    extraItems: List<Pair<Int, () -> Unit>>,
     onToggleTextLayer: () -> Unit,
     onCrashWebView: () -> Unit,
     modifier: Modifier = Modifier
@@ -1381,6 +1447,13 @@ private fun PdfTopAppBar(
                             text = { Text(stringResource(R.string.debug_action_crash_webview)) },
                             onClick = { onMenuToggle(false); onCrashWebView() },
                             enabled = enabled
+                        )
+                    }
+                    for ((label, action) in extraItems) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(label)) },
+                            onClick = { onMenuToggle(false); action() },
+                            enabled = hasPages
                         )
                     }
                 }
@@ -1724,6 +1797,8 @@ private fun ReadingModeDialog(
     selected: ReadingMode,
     trimMargins: Boolean,
     onTrimMarginsChange: (Boolean) -> Unit,
+    keepScreenOn: Boolean,
+    onKeepScreenOnChange: (Boolean) -> Unit,
     onSelect: (ReadingMode) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1781,6 +1856,20 @@ private fun ReadingModeDialog(
                         )
                     }
                     Switch(checked = trimMargins, onCheckedChange = null)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = keepScreenOn, onValueChange = onKeepScreenOnChange, role = Role.Switch)
+                        .padding(vertical = 4.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.keep_screen_on),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(checked = keepScreenOn, onCheckedChange = null)
                 }
             }
         }

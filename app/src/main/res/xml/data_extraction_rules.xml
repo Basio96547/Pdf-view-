@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only study data: installed models and voices are too large to back up. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="deck.json" />
+        <include domain="file" path="answers.json" />
+        <include domain="file" path="subjects.json" />
+        <include domain="file" path="questions.json" />
+        <include domain="file" path="card_images/" />
+        <include domain="file" path="notes/" />
+        <include domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="deck.json" />
+        <include domain="file" path="answers.json" />
+        <include domain="file" path="subjects.json" />
+        <include domain="file" path="questions.json" />
+        <include domain="file" path="card_images/" />
+        <include domain="file" path="notes/" />
+        <include domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

@@ -59,6 +59,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val _progress = MutableStateFlow<Map<String, Progress>>(emptyMap())
     val progress: StateFlow<Map<String, Progress>> = _progress.asStateFlow()
 
+    /** Every PDF on the phone, whatever is being searched for. */
+    val everyFile: List<PdfFile> get() = allFiles.value
+
     fun fileForKey(key: String): PdfFile? = allFiles.value.firstOrNull { DocKey.of(it.name, it.sizeBytes) == key }
 
     fun progressOf(file: PdfFile): Progress? = _progress.value[DocKey.of(file.name, file.sizeBytes)]
