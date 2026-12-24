@@ -23,7 +23,12 @@ class QuestionBank(context: Context) {
         SafeFile.read(file) { json.decodeFromString<BankFile>(it).questions } ?: emptyList()
 
     fun add(questions: List<BankQuestion>): Unit = synchronized(SafeFile) {
-        val merged = (all() + questions).distinctBy { it.question.question.trim().lowercase() }
+        // A repeat asks the same with the same choices: many questions share a wording such as
+        // "Which of the following is correct?".
+        val merged = (all() + questions).distinctBy { item ->
+            (listOf(item.question.question) + item.question.options.sortedBy { it.trim().lowercase() })
+                .map { it.trim().lowercase() }
+        }
         SafeFile.write(file, json.encodeToString(BankFile(merged)))
     }
 }

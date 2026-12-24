@@ -1,9 +1,7 @@
 package app.grapheneos.pdfviewer.study
 
-import android.app.Application
-import android.content.Context
-import android.content.SharedPreferences
 import androidx.lifecycle.SavedStateHandle
+import app.grapheneos.pdfviewer.FakeApp
 import app.grapheneos.pdfviewer.viewModel.PdfViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,25 +14,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 /** Saved handwriting must survive whatever the viewer still has on screen. */
 class NotesSafetyTest {
     @get:Rule
     val folder = TemporaryFolder()
-
-    /** Settings that are all at their defaults. */
-    private object NoPreferences : SharedPreferences by defaults() {
-        override fun getString(key: String?, defValue: String?): String? = defValue
-        override fun getFloat(key: String?, defValue: Float): Float = defValue
-        override fun getBoolean(key: String?, defValue: Boolean): Boolean = defValue
-    }
-
-    private class FakeApp(private val dir: File) : Application() {
-        override fun getFilesDir(): File = dir
-        override fun getApplicationContext(): Context = this
-        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = NoPreferences
-    }
 
     private val app by lazy { FakeApp(folder.root) }
 
@@ -106,8 +90,3 @@ class NotesSafetyTest {
         assertEquals(listOf(old), savedInk())
     }
 }
-
-/** A SharedPreferences whose every method fails; the ones in use are overridden. */
-private fun defaults(): SharedPreferences = java.lang.reflect.Proxy.newProxyInstance(
-    SharedPreferences::class.java.classLoader, arrayOf(SharedPreferences::class.java)
-) { _, method, _ -> error("not in this test: ${method.name}") } as SharedPreferences
