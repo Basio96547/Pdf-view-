@@ -32,17 +32,23 @@ private data class DrugList(val drugs: List<Drug> = emptyList())
 object DrugExtraction {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
-    /** The pages, each labelled with its number, grouped into parts of at most [budget] characters. */
+    /**
+     * The pages, each labelled with its number, grouped into parts of at most [budget] characters.
+     * A page longer than that goes into several parts, each with its label.
+     */
     fun parts(pages: List<String>, budget: Int): List<String> {
         val result = mutableListOf<StringBuilder>()
         pages.forEachIndexed { index, text ->
             if (text.isBlank()) return@forEachIndexed
-            val labelled = "[page ${index + 1}]\n${text.trim()}".take(budget)
-            val last = result.lastOrNull()
-            if (last == null || last.length + labelled.length + 2 > budget) {
-                result += StringBuilder(labelled)
-            } else {
-                last.append("\n\n").append(labelled)
+            val label = "[page ${index + 1}]\n"
+            for (piece in AiPrompts.chunk(text, budget - label.length)) {
+                val labelled = label + piece
+                val last = result.lastOrNull()
+                if (last == null || last.length + labelled.length + 2 > budget) {
+                    result += StringBuilder(labelled)
+                } else {
+                    last.append("\n\n").append(labelled)
+                }
             }
         }
         return result.map { it.toString() }
