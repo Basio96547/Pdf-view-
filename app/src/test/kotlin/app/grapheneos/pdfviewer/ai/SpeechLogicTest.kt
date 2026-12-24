@@ -56,10 +56,66 @@ class SpeechLogicTest {
         // Slides often have no full stop at all.
         val word = "الالتهابات"
         val text = List(200) { "$word$it" }.joinToString(" ")
-        val chunks = TtsController.splitForSpeech(text, 400)
-        assertTrue(chunks.all { it.length <= 400 })
-        assertEquals(text, chunks.joinToString(" "))
-        assertEquals(listOf(400, 400, 100), TtsController.splitForSpeech("x".repeat(900), 400).map { it.length })
+        val sentences = SpokenText.sentences(text, 320)
+        assertTrue(sentences.all { it.length <= 320 })
+        assertEquals(text, sentences.joinToString(" "))
+        assertEquals(listOf(320, 320, 260), SpokenText.sentences("x".repeat(900), 320).map { it.length })
+    }
+
+    @Test
+    fun linesOfAParagraphAreOneSentenceAndHeadingsAreNot() {
+        val page = """
+            فشل القلب
+            هو عجز القلب عن ضخ كمية كافية من الدم لتلبية
+            حاجة الجسم من الأوكسجين. يصيب كبار السن.
+            • ضيق النفس
+            • وذمة الساقين
+            12
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                "فشل القلب",
+                "هو عجز القلب عن ضخ كمية كافية من الدم لتلبية حاجة الجسم من الأوكسجين.",
+                "يصيب كبار السن.",
+                "• ضيق النفس",
+                "• وذمة الساقين",
+                "12"
+            ),
+            SpokenText.sentences(page)
+        )
+        assertEquals(emptyList<String>(), SpokenText.sentences(" \n . • \n"))
+    }
+
+    @Test
+    fun numbersAndUnitsAreSaidInArabic() {
+        assertEquals("الجرعة خمسة ملغ لكل كيلوغرام لكل يوم", SpokenText.arabic("الجرعة 5 mg/kg/day"))
+        assertEquals("ينخفض خمسة وعشرون بالمئة خلال اثنان إلى ثلاثة أيام", SpokenText.arabic("ينخفض 25% خلال 2-3 أيام"))
+        assertEquals("الحرارة سبعة وثلاثون فاصلة خمسة درجة مئوية", SpokenText.arabic("الحرارة ٣٧٫٥ °C"))
+        assertEquals("مستقبلات بيتا واحد", SpokenText.arabic("مستقبلات β1"))
+        // Only digits of a number become words; a drug keeps its name.
+        assertEquals("الدواء Amoxicillin خمسمئة ملغ", SpokenText.arabic("الدواء Amoxicillin 500mg"))
+        assertEquals("بلا أرقام", SpokenText.arabic("بلا أرقام"))
+    }
+
+    @Test
+    fun wholeNumbersAreSpelled() {
+        val numbers = mapOf(
+            0 to "صفر", 12 to "اثنا عشر", 45 to "خمسة وأربعون", 200 to "مئتان", 1_000 to "ألف",
+            2_026 to "ألفان وستة وعشرون", 5_000 to "خمسة آلاف", 11_000 to "أحد عشر ألف", 3_000_100 to "ثلاثة ملايين ومئة"
+        )
+        for ((number, words) in numbers) assertEquals(words, SpokenText.words(number))
+        assertEquals("الرقم صفر تسعة ثلاثة", SpokenText.arabic("الرقم 093"))
+        assertEquals("العدد مليون", SpokenText.arabic("العدد 1,000,000"))
+    }
+
+    @Test
+    fun theChosenVoiceIsRemembered() {
+        val choices = VoiceChoice.Speaker.entries.map { VoiceChoice.Natural(it) } +
+            VoiceChoice.Installed + VoiceChoice.Phone("com.samsung.SMT")
+        for (choice in choices) assertEquals(choice, VoiceChoice.parse(VoiceChoice.format(choice)))
+        val natural = VoiceChoice.Natural(VoiceChoice.Speaker.Woman)
+        assertEquals(natural, VoiceChoice.parse(null))
+        assertEquals(natural, VoiceChoice.parse("natural:Child"))
     }
 
     @Test

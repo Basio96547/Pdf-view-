@@ -10,16 +10,12 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.grapheneos.pdfviewer.R
-import app.grapheneos.pdfviewer.ai.AiPrompts
-import app.grapheneos.pdfviewer.ai.NeuralVoice
-import app.grapheneos.pdfviewer.ai.VoiceStore
-import kotlinx.coroutines.withContext
+import app.grapheneos.pdfviewer.ai.SentenceSpeaker
+import app.grapheneos.pdfviewer.ai.SpokenText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,7 +24,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 /** What listen mode is doing. */
 data class ListenState(
@@ -55,23 +50,13 @@ object ListenPlayer {
     val state: StateFlow<ListenState> = _state.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var tts: TextToSpeech? = null
-    private var ready = false
+    private var speaker: SentenceSpeaker? = null
     private var pages: List<String> = emptyList()
     private var sentences: List<String> = emptyList()
+    /** The sentence being read, and the one the speaker was started at. */
     private var index = 0
-    /** Changes with every new start, so callbacks of an old queue are ignored. */
-    private var generation = 0
+    private var from = 0
     private var startJob: Job? = null
-    private var appContext: Context? = null
-
-    init {
-        // The installed neural voice reports sentences like the system voice does.
-        NeuralVoice.listeners += object : NeuralVoice.Listener {
-            override fun onStart(id: String) = listener.onStart(id)
-            override fun onDone(id: String) = listener.onDone(id)
-        }
-    }
 
     /**
      * Starts reading at [page] (1-based). [loadPages] gives the text of every page; it runs once and
@@ -79,11 +64,11 @@ object ListenPlayer {
      */
     fun start(context: Context, key: String, title: String, page: Int, loadPages: suspend () -> List<String>) {
         val app = context.applicationContext
-        appContext = app
-        stopSpeech()
+        speaker?.stop()
         startJob?.cancel()
         _state.value = _state.value.copy(active = true, playing = true, page = page, sentence = "", title = title, key = key)
         ContextCompat.startForegroundService(app, Intent(app, ListenService::class.java))
+        pages = emptyList()
         startJob = scope.launch {
             pages = loadPages()
             if (pages.isEmpty()) {
@@ -91,17 +76,17 @@ object ListenPlayer {
                 return@launch
             }
             _state.value = _state.value.copy(pageCount = pages.size)
-            // Load the installed voice now, so reading does not stall on the first sentence.
-            withContext(Dispatchers.IO) { VoiceStore.installed(app)?.let { NeuralVoice.load(app, it) } }
-            ensureTts(app) { playPage(page.coerceIn(1, pages.size), 0) }
+            if (speaker == null) speaker = SentenceSpeaker(app, "listen", listener(app))
+            index = 0
+            val first = page.coerceIn(1, pages.size)
+            // Paused meanwhile: resume() starts it.
+            if (_state.value.playing) playPage(first, 0) else _state.value = _state.value.copy(page = first)
         }
     }
 
     fun pause() {
         if (!_state.value.active) return
-        generation++
-        tts?.stop()
-        NeuralVoice.stop()
+        speaker?.stop()
         _state.value = _state.value.copy(playing = false)
     }
 
@@ -116,8 +101,11 @@ object ListenPlayer {
 
     fun setRate(rate: Float) {
         _state.value = _state.value.copy(rate = rate)
-        tts?.setSpeechRate(rate)
-        // Takes effect from the sentence being read.
+        restartSentence()
+    }
+
+    /** Reads on from the sentence being read, with another speed or voice. */
+    fun restartSentence() {
         if (_state.value.playing) playPage(_state.value.page, index)
     }
 
@@ -131,7 +119,7 @@ object ListenPlayer {
     }
 
     fun stop(context: Context) {
-        stopSpeech()
+        speaker?.stop()
         startJob?.cancel()
         pages = emptyList()
         sentences = emptyList()
@@ -139,125 +127,36 @@ object ListenPlayer {
         context.applicationContext.stopService(Intent(context.applicationContext, ListenService::class.java))
     }
 
-    private fun stopSpeech() {
-        generation++
-        tts?.stop()
-        NeuralVoice.stop()
-    }
-
-    private fun ensureTts(context: Context, then: () -> Unit) {
-        if (ready && tts != null) {
-            then()
-            return
-        }
-        tts?.shutdown()
-        tts = TextToSpeech(context) { status ->
-            scope.launch {
-                ready = status == TextToSpeech.SUCCESS
-                if (ready) tts?.setOnUtteranceProgressListener(listener)
-                // Without a system voice, an installed neural voice can still read.
-                if (!ready && VoiceStore.installed(context) == null) {
-                    stop(context)
-                    return@launch
-                }
-                then()
-            }
-        }
-    }
-
-    /** Speaks the sentences of [page] from [from], then goes on with the next page. */
-    private fun playPage(page: Int, from: Int) {
-        if (page !in 1..pages.size) return
-        val text = pages[page - 1]
-        val voice = appContext?.let { NeuralVoice.voiceFor(it, text) }?.takeIf { NeuralVoice.isLoaded(it) }
-        val engine = tts?.takeIf { ready }
-        if (voice == null && engine == null) return
-        val gen = ++generation
-        engine?.stop()
-        NeuralVoice.stop()
-        sentences = splitSentences(pages[page - 1])
-        index = from.coerceIn(0, (sentences.size - 1).coerceAtLeast(0))
-        _state.value = _state.value.copy(page = page, sentence = sentences.getOrElse(index) { "" })
-        if (sentences.isEmpty()) {
-            // A page without text (a picture): go on to the next one.
-            advance(gen)
-            return
-        }
-        if (voice != null) {
-            for (i in index until sentences.size) {
-                NeuralVoice.enqueue(sentences[i], "$gen:$page:$i", _state.value.rate)
-            }
-            return
-        }
-        engine ?: return
-        val locale = if (AiPrompts.isArabic(text)) Locale.forLanguageTag("ar") else Locale.getDefault()
-        engine.language = if (engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) locale else Locale.ENGLISH
-        engine.setSpeechRate(_state.value.rate)
-        for (i in index until sentences.size) {
-            engine.speak(sentences[i], TextToSpeech.QUEUE_ADD, null, "$gen:$page:$i")
-        }
-    }
-
-    private fun advance(gen: Int) {
-        if (gen != generation) return
-        val s = _state.value
-        if (s.page < pages.size) {
-            playPage(s.page + 1, 0)
-        } else {
-            _state.value = s.copy(playing = false, sentence = "")
+    /** Speaks the sentences of [page] from [start], then goes on with the next page. */
+    private fun playPage(page: Int, start: Int) {
+        // Still being read from the document; start() goes on when they are here.
+        if (pages.isEmpty()) return
+        // A page without text (a picture): go on to the next one.
+        val shown = (page..pages.size).firstOrNull { SpokenText.sentences(pages[it - 1]).isNotEmpty() }
+        if (shown == null) {
+            speaker?.stop()
+            _state.value = _state.value.copy(playing = false, sentence = "")
             index = 0
+            return
         }
+        sentences = SpokenText.sentences(pages[shown - 1])
+        index = if (shown == page) start.coerceIn(sentences.indices) else 0
+        from = index
+        _state.value = _state.value.copy(page = shown, sentence = sentences[index])
+        speaker?.say(sentences.drop(from), _state.value.rate)
     }
 
-    private val listener = object : UtteranceProgressListener() {
-        override fun onStart(utteranceId: String?) {
-            val (gen, page, i) = parse(utteranceId) ?: return
-            scope.launch {
-                if (gen != generation) return@launch
-                index = i
-                _state.value = _state.value.copy(page = page, sentence = sentences.getOrElse(i) { "" })
-            }
+    private fun listener(context: Context) = object : SentenceSpeaker.Listener {
+        override fun onStart(index: Int) {
+            this@ListenPlayer.index = from + index
+            _state.value = _state.value.copy(sentence = sentences.getOrElse(from + index) { "" })
         }
 
-        override fun onDone(utteranceId: String?) {
-            val (gen, _, i) = parse(utteranceId) ?: return
-            scope.launch {
-                if (gen == generation && i == sentences.size - 1) advance(gen)
-            }
+        override fun onDone(index: Int) {
+            if (from + index == sentences.size - 1) playPage(_state.value.page + 1, 0)
         }
 
-        @Deprecated("Deprecated in Java")
-        override fun onError(utteranceId: String?) = onDone(utteranceId)
-
-        private fun parse(id: String?): Triple<Int, Int, Int>? {
-            val parts = id?.split(':') ?: return null
-            if (parts.size != 3) return null
-            return Triple(parts[0].toIntOrNull() ?: return null, parts[1].toIntOrNull() ?: return null, parts[2].toIntOrNull() ?: return null)
-        }
-    }
-
-    /**
-     * Sentences of a page, for reading and highlighting one at a time. Joins the short lines of
-     * slides and cuts very long sentences at commas.
-     */
-    internal fun splitSentences(text: String, maxLength: Int = 320): List<String> {
-        val flat = text.replace(Regex("-\\n(?=\\p{L})"), "")
-            .replace(Regex("\\s*\\n\\s*\\n\\s*"), ". ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-        if (flat.isEmpty()) return emptyList()
-        val result = mutableListOf<String>()
-        for (raw in flat.split(Regex("(?<=[.!?؟;؛…])\\s+"))) {
-            var sentence = raw.trim().trimStart('.', ' ')
-            while (sentence.length > maxLength) {
-                val cut = listOf(sentence.lastIndexOf("، ", maxLength), sentence.lastIndexOf(", ", maxLength), sentence.lastIndexOf(' ', maxLength))
-                    .firstOrNull { it > maxLength / 3 } ?: maxLength
-                result += sentence.substring(0, cut + 1).trim()
-                sentence = sentence.substring(cut + 1).trim()
-            }
-            if (sentence.any { it.isLetterOrDigit() }) result += sentence
-        }
-        return result
+        override fun onUnavailable() = stop(context)
     }
 }
 

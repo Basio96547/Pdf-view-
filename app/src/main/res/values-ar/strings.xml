@@ -324,6 +324,12 @@
     </plurals>
     <string name="ai_voice_model">الصوت: %1$s</string>
     <string name="ai_voice_preview">استمع إلى الصوت</string>
+    <string name="voice_choose">اختر الصوت</string>
+    <string name="voice_natural_woman">طبيعي، صوت امرأة</string>
+    <string name="voice_natural_man">طبيعي، صوت رجل</string>
+    <string name="voice_phone">صوت الهاتف: %1$s</string>
+    <string name="voice_replaced">لا يوجد في %1$s صوت لهذه اللغة. نزّله من إعدادات تحويل النص إلى كلام في الهاتف، والصوت الطبيعي يقرأ الآن بدلًا منه.</string>
+    <string name="voice_unavailable">تعذّرت قراءة هذا النص بأي صوت</string>
     <string name="ai_auto_tashkeel">تشكيل تلقائي قبل القراءة</string>
     <string name="ai_auto_tashkeel_hint">يضيف نموذج اللغة الحركات ليُحسن الصوت نطق العربية. قد تتأخر الجملة الأولى بضع ثوانٍ.</string>
     <string name="ai_auto_tashkeel_needs_model">حمّل نموذج لغة لتفعيله، وإلى ذلك يُقرأ النص كما هو.</string>
@@ -396,8 +402,6 @@
     <string name="occlusion_save">احفظ البطاقات (%1$d)</string>
     <string name="occlusion_saved">أُضيفت بطاقات الصورة</string>
     <string name="occlusion_question">%1$s، صفحة %2$d: ما المخفي؟</string>
-    <string name="ai_phone_voice">استخدم صوت الهاتف</string>
-    <string name="ai_phone_voice_hint">مثل صوت سامسونج، حسب ما تختاره في إعدادات تحويل النص إلى كلام</string>
     <string name="liquid_glass">الزجاج السائل</string>
     <string name="action_back">رجوع</string>
     <string name="page_of">صفحة %1$d من %2$d</string>

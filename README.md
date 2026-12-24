@@ -113,6 +113,11 @@ npm test
   the page number, to be checked against it) and *Hide parts to memorize* in the viewer menu for picture cards.
 - **Also:** search inside the open lecture, card management, saved answers, export of a PDF with highlights and
   ink, and keep screen on.
+- **Natural voice**: *Read aloud* and listen mode speak Arabic and English with a voice close to a human one,
+  fully offline: [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) (OpenRAIL-M, its licence is in
+  `app/src/main/assets/natural-voice-LICENSE.txt`), downloaded and checked at build time and packed in the APK.
+  The voice menu, in the assistant's model list and on the listen bar, offers a woman's and a man's voice and
+  every speech engine of the phone, such as Samsung's. Numbers, units and Greek letters are read as Arabic words.
 - **Installable neural voice**: reading aloud and listen mode can use a Piper / VITS voice installed
   from the phone's storage (a sherpa-onnx voice archive, `.tar.bz2` or `.zip`), run fully offline with
   [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 1.13.8 (Apache-2.0, the last release with espeak-ng).

@@ -70,16 +70,6 @@ class AiLogicTest {
     }
 
     @Test
-    fun splitsLongTextForSpeech() {
-        val sentence = "This is a sentence about the heart. "
-        val text = sentence.repeat(100)
-        val chunks = TtsController.splitForSpeech(text, 300)
-        assertTrue(chunks.size > 1)
-        assertTrue(chunks.all { it.length <= 300 })
-        assertEquals(text.trim().replace(Regex("\\s+"), " "), chunks.joinToString(" "))
-    }
-
-    @Test
     fun modelNamesAreValidatedAndSanitized() {
         assertTrue(ModelStore.isModelFileName("gemma-3n-E4B.litertlm"))
         assertFalse(ModelStore.isModelFileName("notes.pdf"))

@@ -137,6 +137,8 @@ android {
 
     androidResources {
         localeFilters += listOf("en", "ar")
+        // The natural voice is read straight from the APK, without unpacking it into memory first.
+        noCompress += "onnx"
     }
 
     externalNativeBuild {
@@ -156,8 +158,8 @@ android {
     }
 }
 
-// sherpa-onnx (Apache-2.0) speaks with neural voices installed by the user (Piper / VITS, for
-// example an Arabic voice). It is published as an AAR on its GitHub releases only, so the pinned
+// sherpa-onnx (Apache-2.0) speaks with the natural voice below and with neural voices installed by the
+// user (Piper / VITS). It is published as an AAR on its GitHub releases only, so the pinned
 // file is downloaded once and checked against its SHA-256 before it is used. 1.13.8 is the last
 // release with espeak-ng, which Piper voices (Arabic among them) need to turn text into sounds.
 val sherpaOnnxVersion = "1.13.8"
@@ -175,6 +177,63 @@ val sherpaOnnxAar: File = run {
         temp.renameTo(file)
     }
     file
+}
+
+// The natural voice that reads aloud: Supertonic 3 (OpenRAIL-M, see natural-voice-LICENSE.txt in the
+// assets), as sherpa-onnx packs it. The app has no internet access, so the voice comes in the APK.
+abstract class FetchNaturalVoice : DefaultTask() {
+    @get:Input abstract val url: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:Input abstract val files: ListProperty<String>
+    /** Where the download is kept for the next clean build. */
+    @get:Internal abstract val archive: RegularFileProperty
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+    @get:Inject abstract val archives: ArchiveOperations
+    @get:Inject abstract val fileSystem: FileSystemOperations
+
+    @TaskAction
+    fun fetch() {
+        val file = archive.get().asFile
+        if (!file.exists() || hash(file) != sha256.get()) {
+            file.parentFile.mkdirs()
+            URI(url.get()).toURL().openStream().use { input -> file.outputStream().use { input.copyTo(it) } }
+            check(hash(file) == sha256.get()) { "Natural voice checksum mismatch" }
+        }
+        fileSystem.sync {
+            from(archives.tarTree(archives.bzip2(file))) {
+                include(files.get().map { "**/$it" })
+                eachFile { path = "natural-voice/$name" }
+                includeEmptyDirs = false
+            }
+            into(assets)
+        }
+        val missing = files.get() - assets.get().dir("natural-voice").asFile.list().orEmpty().toSet()
+        check(missing.isEmpty()) { "The natural voice has no $missing" }
+    }
+
+    private fun hash(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 16)
+            generateSequence { input.read(buffer).takeIf { it >= 0 } }.forEach { digest.update(buffer, 0, it) }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+}
+
+val fetchNaturalVoice = tasks.register<FetchNaturalVoice>("fetchNaturalVoice") {
+    val name = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
+    url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$name"
+    sha256 = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427"
+    files = listOf(
+        "duration_predictor.int8.onnx", "text_encoder.int8.onnx", "vector_estimator.int8.onnx",
+        "vocoder.int8.onnx", "tts.json", "unicode_indexer.bin", "voice.bin"
+    )
+    archive = rootProject.layout.projectDirectory.file(".gradle/deps/$name")
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(fetchNaturalVoice, FetchNaturalVoice::assets)
 }
 
 dependencies {

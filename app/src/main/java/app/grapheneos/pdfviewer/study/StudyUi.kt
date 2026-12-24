@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Gesture
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.CleaningServices
@@ -349,7 +350,7 @@ fun InkBar(
     }
 }
 
-/** What is on the drop of listen mode: page, play / pause, page skip, speed, stop. */
+/** What is on the drop of listen mode: page, voice, play / pause, page skip, speed, stop. */
 @Composable
 fun ListenBar(
     state: ListenState,
@@ -358,8 +359,10 @@ fun ListenBar(
     onNext: () -> Unit,
     onRate: (Float) -> Unit,
     onStop: () -> Unit,
+    voiceMenu: @Composable (expanded: Boolean, onDismissRequest: () -> Unit) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var choosingVoice by remember { mutableStateOf(false) }
     val style = glassStyle()
     Column(modifier = modifier.padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -374,6 +377,10 @@ fun ListenBar(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            Box {
+                ToolButton(Icons.Outlined.RecordVoiceOver, stringResource(R.string.voice_choose), false) { choosingVoice = true }
+                voiceMenu(choosingVoice) { choosingVoice = false }
             }
             ToolButton(Icons.Default.SkipPrevious, stringResource(R.string.listen_previous_page), false, onPrevious)
             ToolButton(

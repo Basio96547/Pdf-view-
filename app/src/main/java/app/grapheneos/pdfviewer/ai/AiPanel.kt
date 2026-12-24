@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Delete
@@ -207,7 +208,7 @@ private fun ModelPill(viewModel: AiViewModel) {
     val speechModel by viewModel.speechModel.collectAsStateWithLifecycle()
     val voice by viewModel.voice.collectAsStateWithLifecycle()
     val autoTashkeel by viewModel.autoTashkeel.collectAsStateWithLifecycle()
-    val usePhoneVoice by viewModel.usePhoneVoice.collectAsStateWithLifecycle()
+    val voiceChoice by viewModel.voiceChoice.collectAsStateWithLifecycle()
     val useGpu by viewModel.useGpu.collectAsStateWithLifecycle()
     val gpuLimit by viewModel.gpuLimit.collectAsStateWithLifecycle()
     val sleepEnabled by viewModel.sleepEnabled.collectAsStateWithLifecycle()
@@ -439,30 +440,41 @@ private fun ModelPill(viewModel: AiViewModel) {
                             }
                         }
                     }
-                    voice?.let { installed ->
+                    var choosingVoice by remember { mutableStateOf(false) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(role = Role.DropdownList) { choosingVoice = true }
+                                .heightIn(min = 48.dp)
                         ) {
-                            Icon(
-                                Icons.Outlined.RecordVoiceOver,
-                                contentDescription = null,
-                                tint = style.accent
-                            )
+                            Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null, tint = style.accent)
                             Text(
-                                stringResource(R.string.ai_voice_model, installed.name),
+                                stringResource(R.string.ai_voice_model, voiceName(voiceChoice, voice)),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
                             )
-                            IconButton(onClick = viewModel::previewVoice) {
-                                Icon(
-                                    Icons.AutoMirrored.Outlined.VolumeUp,
-                                    contentDescription = stringResource(R.string.ai_voice_preview),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Icon(
+                                Icons.Default.ArrowDropDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            VoiceMenu(viewModel, choosingVoice) { choosingVoice = false }
+                        }
+                        IconButton(onClick = viewModel::previewVoice) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.VolumeUp,
+                                contentDescription = stringResource(R.string.ai_voice_preview),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (voiceChoice == VoiceChoice.Installed) {
                             IconButton(onClick = viewModel::deleteVoice) {
                                 Icon(
                                     Icons.Outlined.Delete,
@@ -471,25 +483,18 @@ private fun ModelPill(viewModel: AiViewModel) {
                                 )
                             }
                         }
+                    }
+                    if (voiceChoice == VoiceChoice.Installed && voice?.isArabic == true) {
                         SwitchRow(
-                            title = stringResource(R.string.ai_phone_voice),
-                            hint = stringResource(R.string.ai_phone_voice_hint),
-                            checked = usePhoneVoice,
-                            onCheckedChange = viewModel::setUsePhoneVoice,
+                            title = stringResource(R.string.ai_auto_tashkeel),
+                            hint = stringResource(
+                                if (state is EngineState.Ready) R.string.ai_auto_tashkeel_hint
+                                else R.string.ai_auto_tashkeel_needs_model
+                            ),
+                            checked = autoTashkeel,
+                            onCheckedChange = viewModel::setAutoTashkeel,
                             modifier = Modifier.padding(start = 44.dp, end = 10.dp)
                         )
-                        if (installed.isArabic && !usePhoneVoice) {
-                            SwitchRow(
-                                title = stringResource(R.string.ai_auto_tashkeel),
-                                hint = stringResource(
-                                    if (state is EngineState.Ready) R.string.ai_auto_tashkeel_hint
-                                    else R.string.ai_auto_tashkeel_needs_model
-                                ),
-                                checked = autoTashkeel,
-                                onCheckedChange = viewModel::setAutoTashkeel,
-                                modifier = Modifier.padding(start = 44.dp, end = 10.dp)
-                            )
-                        }
                     }
                     Text(
                         stringResource(R.string.ai_model_types),

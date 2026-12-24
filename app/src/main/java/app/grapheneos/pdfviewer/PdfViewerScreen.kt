@@ -128,6 +128,7 @@ import app.grapheneos.pdfviewer.PdfViewer.Companion.PDF_MIME
 import app.grapheneos.pdfviewer.ai.AiPanel
 import app.grapheneos.pdfviewer.ai.AiPrompts
 import app.grapheneos.pdfviewer.ai.AiViewModel
+import app.grapheneos.pdfviewer.ai.VoiceMenu
 import app.grapheneos.pdfviewer.ai.AiWebView
 import app.grapheneos.pdfviewer.ai.CardDraft
 import app.grapheneos.pdfviewer.ai.DeckStore
@@ -767,6 +768,7 @@ fun PdfViewerScreen(
             if (listening) {
                 ListenPlayer.stop(context)
             } else {
+                aiViewModel.stopSpeaking()
                 ListenPlayer.start(context, viewModel.docInfo?.key.orEmpty(), displayName, page) {
                     viewModel.allPagesText(runScript)
                 }
@@ -867,7 +869,8 @@ fun PdfViewerScreen(
                     onPrevious = ListenPlayer::previousPage,
                     onNext = ListenPlayer::nextPage,
                     onRate = ListenPlayer::setRate,
-                    onStop = { ListenPlayer.stop(context) }
+                    onStop = { ListenPlayer.stop(context) },
+                    voiceMenu = { expanded, onDismissRequest -> VoiceMenu(aiViewModel, expanded, onDismissRequest) }
                 )
             },
             showListenBar = listening,
