@@ -177,6 +177,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
 import kotlin.math.roundToInt
+import org.json.JSONArray
 
 private const val TAG = "PdfViewerScreen"
 private const val MIN_WEBVIEW_RELEASE = 133
@@ -550,16 +551,16 @@ fun PdfViewerScreen(
                 if (viewModel.reopenPasswordPrompt()) return true
                 // While writing, pen dots are strokes, not taps.
                 if (viewModel.ink.value.enabled) return true
-                wv.evaluateJavascript("takeMarkTap()") { tapped ->
-                    val highlight = decodeJsString(tapped).takeIf { it.isNotEmpty() }?.let(viewModel.notes::highlight)
+                // Both asked at once: by the time of a second question the tap has often
+                // cleared the selection, and the toolbar went away with it.
+                wv.evaluateJavascript("[takeMarkTap(), isTextSelected()]") { result ->
+                    // "null" while the page is still loading.
+                    val answer = runCatching { JSONArray(result) }.getOrNull()
+                    val highlight = answer?.optString(0)?.takeIf { it.isNotEmpty() }?.let(viewModel.notes::highlight)
                     if (highlight != null) {
                         editingHighlight = highlight
-                    } else {
-                        wv.evaluateJavascript("isTextSelected()") { selection ->
-                            if (!selection.toBoolean()) {
-                                viewModel.setToolbarVisible(!viewModel.toolbarVisible.value)
-                            }
-                        }
+                    } else if (answer?.optBoolean(1) != true) {
+                        viewModel.setToolbarVisible(!viewModel.toolbarVisible.value)
                     }
                 }
                 return true
