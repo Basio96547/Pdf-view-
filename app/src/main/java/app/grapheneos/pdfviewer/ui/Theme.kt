@@ -1,18 +1,25 @@
 package app.grapheneos.pdfviewer.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TopAppBarColors
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import app.grapheneos.pdfviewer.R
 
 /**
@@ -22,13 +29,24 @@ import app.grapheneos.pdfviewer.R
 val InkLight = Color(0xFF1C1C1E)
 val InkDark = Color(0xFFF5F5F7)
 
+/** Second-rank text: as quiet as 4.5:1 allows on the backdrop and on its glass (GlassContrastTest). */
+internal val QuietLight = Color(0xFF5C5C61)
+internal val QuietDark = Color(0xFFBEBEC3)
+
+/** The same on live glass, which takes up the colours of any page: 4.5:1 there asks for more (GlassContrastTest). */
+internal val LiveQuietLight = Color(0xFF4F4F54)
+internal val LiveQuietDark = Color(0xFFDEDEE2)
+
+/** A right answer. The wrong one is the error colour. */
+internal fun correctInk(dark: Boolean): Color = if (dark) Color(0xFF9BE8BE) else Color(0xFF125C39)
+
 private val LightColors = lightColorScheme(
     primary = InkLight,
     onPrimary = Color.White,
     primaryContainer = Color.White.copy(alpha = 0.8f),
     onPrimaryContainer = InkLight,
-    secondary = Color(0xFF6E6E73),
-    tertiary = Color(0xFF6E6E73),
+    secondary = QuietLight,
+    tertiary = QuietLight,
     secondaryContainer = Color.White.copy(alpha = 0.7f),
     onSecondaryContainer = Color(0xFF1C1C1E),
     background = Color(0xFFF7F1E3),
@@ -36,11 +54,12 @@ private val LightColors = lightColorScheme(
     surface = Color(0xFFFBF8F1),
     onSurface = Color(0xFF1C1C1E),
     surfaceVariant = Color(0xFFF0EBDF),
-    onSurfaceVariant = Color(0xFF6E6E73),
+    onSurfaceVariant = QuietLight,
     surfaceContainer = Color(0xFFFBF8F1),
     surfaceContainerHigh = Color(0xFFF7F3EA),
     outline = Color(0xFFC7C7CC),
-    error = Color(0xFFFF3B30)
+    // Red that is still readable as text on light glass.
+    error = Color(0xFF8C1D18)
 )
 
 private val DarkColors = darkColorScheme(
@@ -48,8 +67,8 @@ private val DarkColors = darkColorScheme(
     onPrimary = Color(0xFF1C1C1E),
     primaryContainer = Color.White.copy(alpha = 0.2f),
     onPrimaryContainer = Color.White,
-    secondary = Color(0xFFAEAEB2),
-    tertiary = Color(0xFFAEAEB2),
+    secondary = QuietDark,
+    tertiary = QuietDark,
     secondaryContainer = Color.White.copy(alpha = 0.14f),
     onSecondaryContainer = Color.White,
     background = Color(0xFF0D1018),
@@ -57,11 +76,11 @@ private val DarkColors = darkColorScheme(
     surface = Color(0xFF1C1C1E),
     onSurface = Color.White,
     surfaceVariant = Color(0xFF2C2C2E),
-    onSurfaceVariant = Color(0xFFAEAEB2),
+    onSurfaceVariant = QuietDark,
     surfaceContainer = Color(0xFF1C1C1E),
     surfaceContainerHigh = Color(0xFF242426),
     outline = Color(0xFF48484A),
-    error = Color(0xFFFF453A)
+    error = Color(0xFFFFDAD6)
 )
 
 /**
@@ -95,28 +114,38 @@ private val AppTypography = Typography().let { base ->
 fun PdfViewerTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
-        typography = AppTypography,
-        content = content
-    )
+        shapes = AppShapes,
+        typography = AppTypography
+    ) {
+        // Without this, writing that names no colour is black, also in the dark theme.
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
+    }
 }
 
-/** Translucent dark glass for the reader's bar, which floats over the page. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The style for [text] the user wrote or reads: where all of it is in the other script than the app's language, it runs in its
+ * own direction (its question mark stands at its end), and keeps to the side the rest of the screen starts from.
+ */
 @Composable
-fun darkTopAppBarColors(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
-    containerColor = Color(0xFF1C1C1E).copy(alpha = 0.82f),
-    titleContentColor = Color.White,
-    actionIconContentColor = Color.White.copy(alpha = 0.9f),
-    navigationIconContentColor = Color.White
-)
+internal fun TextStyle.writtenAs(text: String): TextStyle {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val letters = text.filter { it.isLetter() }
+    val other = letters.isNotEmpty() && letters.none { (it in ARABIC_LETTERS) == rtl }
+    return if (other) copy(textDirection = if (rtl) TextDirection.Ltr else TextDirection.Rtl, textAlign = TextAlign.End) else this
+}
 
-/** Reader bar colours on top of [readerGlassBar], which draws the glass itself. */
-@OptIn(ExperimentalMaterial3Api::class)
+private val ARABIC_LETTERS = '\u0600'..'\u06FF'
+
+/** Fields, menus and snackbars take their corners from here: round like the glass around them. */
+private val AppShapes = Shapes(extraSmall = RoundedCornerShape(20.dp), small = RoundedCornerShape(20.dp))
+
+private val LiveLightColors = LightColors.copy(onSurfaceVariant = LiveQuietLight)
+private val LiveDarkColors = DarkColors.copy(onSurfaceVariant = LiveQuietDark)
+
+/** The colours for what is written on [light] or dark glass, whatever the theme: the glass over a page goes by the page. */
 @Composable
-fun glassTopAppBarColors(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
-    containerColor = Color.Transparent,
-    scrolledContainerColor = Color.Transparent,
-    titleContentColor = Color.White,
-    actionIconContentColor = Color.White.copy(alpha = 0.92f),
-    navigationIconContentColor = Color.White
-)
+fun GlassTheme(light: Boolean, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (light) LiveLightColors else LiveDarkColors, shapes = AppShapes, typography = AppTypography) {
+        CompositionLocalProvider(LocalContentColor provides glassInk(light), content = content)
+    }
+}

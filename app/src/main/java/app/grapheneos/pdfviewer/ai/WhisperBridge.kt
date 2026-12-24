@@ -1,11 +1,26 @@
 package app.grapheneos.pdfviewer.ai
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/**
+ * Tells the work holding [mutex] to stop and unloads behind it, so the caller (the UI thread)
+ * does not sit out a model that is still loading or a recording being transcribed.
+ */
+internal fun releaseBehind(
+    scope: CoroutineScope, mutex: Mutex, cancel: () -> Unit, unload: () -> Unit
+): Job {
+    cancel()
+    return scope.launch { mutex.withLock { unload() } }
+}
 
 /**
  * Offline speech recognition with a Whisper model (ggml `.bin` file installed by the user) through
@@ -13,7 +28,9 @@ import java.io.File
  */
 internal object WhisperBridge {
     private val mutex = Mutex()
-    private var loadedPath: String? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Path and age of the loaded model: a new file may be installed under the same name. */
+    private var loadedModel: String? = null
 
     @Volatile
     private var available = false
@@ -39,12 +56,13 @@ internal object WhisperBridge {
         withContext(Dispatchers.Default) {
             if (!init(context) || pcm.isEmpty()) return@withContext null
             mutex.withLock {
-                if (loadedPath != model.path) {
+                val version = "${model.path} ${model.lastModified()}"
+                if (loadedModel != version) {
                     if (nativeLoad(model.path) != 0) {
-                        loadedPath = null
+                        loadedModel = null
                         return@withLock null
                     }
-                    loadedPath = model.path
+                    loadedModel = version
                 }
                 nativeTranscribe(pcm, language)?.toString(Charsets.UTF_8)?.trim()
             }
@@ -54,11 +72,13 @@ internal object WhisperBridge {
         if (available) nativeCancel()
     }
 
-    /** Frees the model's memory; it is loaded again on the next use. */
+    /** Frees the model's memory, without blocking the caller; it is loaded again on the next use. */
     fun release() {
         if (!available) return
-        nativeUnload()
-        loadedPath = null
+        releaseBehind(scope, mutex, cancel = ::nativeCancel) {
+            nativeUnload()
+            loadedModel = null
+        }
     }
 
     private external fun nativeInit(libDir: String)

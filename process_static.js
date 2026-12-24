@@ -2,6 +2,7 @@ import esbuild from "esbuild";
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { patchPdfWorker } from "./pdfjs_patch.js";
 
 /**
  * @typedef ProcessOptions
@@ -84,6 +85,15 @@ async function processScripts(options) {
         outdir: path.join(options.outDir, "js"),
         minify: options.production,
         sourcemap: options.production ? false : "inline",
+        plugins: [{
+            name: "pdfjs-patch",
+            setup(build) {
+                build.onLoad({ filter: /pdf\.worker\.mjs$/ }, async (args) => ({
+                    contents: patchPdfWorker(await fs.readFile(args.path, "utf8")),
+                    loader: "js",
+                }));
+            },
+        }],
     });
 }
 

@@ -1,6 +1,7 @@
 package app.grapheneos.pdfviewer.ai
 
 import app.grapheneos.pdfviewer.study.DocInfo
+import app.grapheneos.pdfviewer.study.ListenPlayer
 import app.grapheneos.pdfviewer.study.QuestionBank
 import app.grapheneos.pdfviewer.study.BankQuestion
 import android.app.Application
@@ -162,25 +163,34 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         _autoTashkeel.value = enabled
     }
 
-    /** Reads with the phone's own voice, keeping the installed one for later. */
-    private val _usePhoneVoice = MutableStateFlow(VoiceStore.usePhoneVoice(app))
-    val usePhoneVoice: StateFlow<Boolean> = _usePhoneVoice.asStateFlow()
-    fun setUsePhoneVoice(enabled: Boolean) {
-        tts.stop()
-        VoiceStore.setUsePhoneVoice(app, enabled)
-        _usePhoneVoice.value = enabled
+    /** Who reads aloud. */
+    private val _voiceChoice = MutableStateFlow(VoiceChoice.load(app))
+    val voiceChoice: StateFlow<VoiceChoice> = _voiceChoice.asStateFlow()
+
+    /** Reads with [choice] from now on; listen mode goes on with it, and otherwise it says a sample. */
+    fun chooseVoice(choice: VoiceChoice) {
+        saveVoiceChoice(choice)
+        if (ListenPlayer.state.value.playing) ListenPlayer.restartSentence() else previewVoice()
     }
 
+    private fun saveVoiceChoice(choice: VoiceChoice) {
+        VoiceChoice.save(app, choice)
+        _voiceChoice.value = choice
+    }
+
+    /** Forgets the installed voice; the natural voice reads instead of it. */
     fun deleteVoice() {
-        tts.stop()
-        VoiceStore.delete(app)
+        stopSpeaking()
         _voice.value = null
+        if (_voiceChoice.value == VoiceChoice.Installed) saveVoiceChoice(VoiceChoice.parse(null))
+        // Waits for the sentence being made with the voice.
+        viewModelScope.launch(Dispatchers.IO) { VoiceStore.delete(app) }
     }
 
-    /** Says a short sentence with the installed voice, to hear how it sounds. */
+    /** Says a short sentence, to hear how the chosen voice sounds. */
     fun previewVoice() {
-        val v = _voice.value ?: return
-        tts.speak(app.getString(if (v.isArabic) R.string.ai_voice_sample_ar else R.string.ai_voice_sample_en))
+        val english = _voiceChoice.value == VoiceChoice.Installed && _voice.value?.isArabic == false
+        speak(app.getString(if (english) R.string.ai_voice_sample_en else R.string.ai_voice_sample_ar))
     }
 
     val askText = MutableStateFlow("")
@@ -194,7 +204,19 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     private var job: Job? = null
     private var installJob: Job? = null
 
-    private val tts by lazy { TtsController(app) { _speaking.value = it } }
+    private val speaker by lazy {
+        SentenceSpeaker(app, "read", object : SentenceSpeaker.Listener {
+            override fun onStart(index: Int) = Unit
+            override fun onDone(index: Int) {
+                if (index == lastSentence) _speaking.value = false
+            }
+            override fun onUnavailable() {
+                _speaking.value = false
+            }
+        })
+    }
+    /** The number of the last sentence being read. */
+    private var lastSentence = 0
     private val stt by lazy {
         SttController(
             context = app,
@@ -234,6 +256,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                 _notice.value = when (result) {
                     is VoiceInstallResult.Success -> {
                         _voice.value = result.voice
+                        saveVoiceChoice(VoiceChoice.Installed)
                         app.getString(R.string.ai_install_voice_done)
                     }
                     VoiceInstallResult.NotAVoice -> app.getString(R.string.ai_install_voice_bad)
@@ -311,7 +334,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         if (clean.isEmpty()) return
         when (action) {
             SelectionAction.Highlight, SelectionAction.Note -> Unit
-            SelectionAction.ReadAloud -> tts.speak(clean)
+            SelectionAction.ReadAloud -> speak(clean)
             SelectionAction.Summarize -> run(AiTask.SummarizeSelection, access, clean)
             SelectionAction.Explain -> run(AiTask.ExplainSelection, access, clean)
             SelectionAction.Simplify -> run(AiTask.SimplifySelection, access, clean)
@@ -326,17 +349,29 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun readPageAloud(access: PageAccess) {
         if (_speaking.value) {
-            tts.stop()
+            stopSpeaking()
             return
         }
         viewModelScope.launch {
             val text = access.pageText()
-            if (text.isBlank()) _notice.value = app.getString(R.string.ai_error_no_text) else tts.speak(text)
+            if (text.isBlank()) _notice.value = app.getString(R.string.ai_error_no_text) else speak(text)
         }
     }
 
-    fun speak(text: String) = tts.speak(text)
-    fun stopSpeaking() = tts.stop()
+    fun speak(text: String) {
+        val sentences = SpokenText.sentences(text)
+        if (sentences.isEmpty()) return
+        ListenPlayer.pause()
+        lastSentence = sentences.size - 1
+        _speaking.value = true
+        speaker.say(sentences)
+    }
+
+    fun stopSpeaking() {
+        if (!_speaking.value) return
+        speaker.stop()
+        _speaking.value = false
+    }
 
     fun run(task: AiTask, access: PageAccess?, input: String = "") {
         job?.cancel()
@@ -539,8 +574,6 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
 
     // region dictation
 
-    val sttAvailable: Boolean get() = stt.isAvailable
-
     fun startDictation(languageTag: String) {
         val speech = _speechModel.value
         if (speech != null && speech.file.exists()) {
@@ -599,8 +632,8 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         job?.cancel()
-        if (_speaking.value) tts.stop()
-        tts.shutdown()
+        stopSpeaking()
+        speaker.shutdown()
         stt.stop()
         if (_speechModel.value != null) {
             whisper.cancel()

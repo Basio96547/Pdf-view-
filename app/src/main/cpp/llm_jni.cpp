@@ -25,6 +25,12 @@ std::string to_string(JNIEnv *env, jstring value) {
     return result;
 }
 
+std::string to_string(JNIEnv *env, jbyteArray value) {
+    std::string result(static_cast<size_t>(env->GetArrayLength(value)), '\0');
+    env->GetByteArrayRegion(value, 0, static_cast<jsize>(result.size()), reinterpret_cast<jbyte *>(result.data()));
+    return result;
+}
+
 }  // namespace
 
 extern "C" JNIEXPORT void JNICALL
@@ -51,14 +57,14 @@ Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeLoad(JNIEnv *env, jobject /*t
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeGenerate(JNIEnv *env, jobject /*this*/, jstring prompt,
+Java_app_grapheneos_pdfviewer_ai_LlamaBridge_nativeGenerate(JNIEnv *env, jobject /*this*/, jbyteArray prompt,
                                                              jint max_tokens, jfloat temperature,
                                                              jobject callback) {
     jmethodID on_token = env->GetMethodID(env->GetObjectClass(callback), "onToken", "([B)V");
     pdfai::GenerateOptions options;
     options.max_tokens = max_tokens;
     options.temperature = temperature;
-    // Text crosses as bytes: JNI's modified UTF-8 cannot carry every character.
+    // Text crosses as bytes, in and out: JNI's modified UTF-8 cannot carry every character.
     const auto on_text = [&](const std::string &text) {
         jbyteArray bytes = env->NewByteArray(static_cast<jsize>(text.size()));
         env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(text.size()),

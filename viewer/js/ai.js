@@ -17,20 +17,3 @@ export function joinTextItems(items) {
         .replace(/\n{3,}/g, "\n\n")
         .trim();
 }
-
-/**
- * Scales a size down so that its longest side is at most maxSide. Never scales up.
- *
- * @param {number} width
- * @param {number} height
- * @param {number} maxSide
- * @returns {{width: number, height: number}}
- */
-export function fitSize(width, height, maxSide) {
-    const longest = Math.max(width, height);
-    const scale = longest > maxSide ? maxSide / longest : 1;
-    return {
-        width: Math.max(1, Math.round(width * scale)),
-        height: Math.max(1, Math.round(height * scale)),
-    };
-}

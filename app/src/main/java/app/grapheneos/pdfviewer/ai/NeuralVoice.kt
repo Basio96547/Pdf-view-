@@ -4,12 +4,17 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.PlaybackParams
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
+import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -27,8 +32,10 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.zip.ZipInputStream
+import kotlin.concurrent.thread
 import kotlin.coroutines.coroutineContext
 
 /** An installed voice: a folder with a VITS / Piper model in the sherpa-onnx layout. */
@@ -69,14 +76,6 @@ object VoiceStore {
     fun installed(context: Context): InstalledVoice? =
         directory(context).listFiles { f -> f.isDirectory && !f.name.endsWith(".part") }
             ?.map(::InstalledVoice)?.filter { it.isUsable }?.maxByOrNull { it.dir.lastModified() }
-
-    /** Whether the user chose the phone's own voice over the installed one. */
-    fun usePhoneVoice(context: Context): Boolean =
-        context.getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean("use_phone_voice", false)
-
-    fun setUsePhoneVoice(context: Context, enabled: Boolean) {
-        context.getSharedPreferences("voice", Context.MODE_PRIVATE).edit().putBoolean("use_phone_voice", enabled).apply()
-    }
 
     fun delete(context: Context) {
         NeuralVoice.release()
@@ -208,9 +207,58 @@ object VoiceStore {
 }
 
 /**
- * Speaks with the installed neural voice (sherpa-onnx), fully on the phone. Sentences are queued
- * and played one after another; audio is streamed while it is generated, so speech starts quickly.
- * Callbacks come from a background thread.
+ * Holds a native object that one thread works with while others may replace it: an object that is
+ * in use is freed when the work ends, not under it.
+ */
+internal class NativeSlot<T : Any>(private val free: (T) -> Unit) {
+    private var current: T? = null
+    private var inUse: T? = null
+
+    /** Puts [value] in place and frees the object that was there, now or when [use] is done with it. */
+    @Synchronized
+    fun set(value: T?) {
+        val old = current
+        current = value
+        if (old != null && old !== inUse) free(old)
+    }
+
+    /** Runs [block] with the object, which stays alive until it returns; nothing when there is none. */
+    fun use(block: (T) -> Unit) {
+        val value = synchronized(this) { current.also { inUse = it } } ?: return
+        try {
+            block(value)
+        } finally {
+            synchronized(this) {
+                inUse = null
+                if (value !== current) free(value)
+            }
+        }
+    }
+}
+
+/**
+ * Hands each piece of sound to [onSamples], which says whether to go on. The native code looks up
+ * `invoke(float[]): Integer` by name and crashes the app when it is missing, as it is from a lambda:
+ * so this has to stay a class (see proguard-rules.pro).
+ */
+internal class SamplesCallback(private val onSamples: (FloatArray) -> Boolean) : Function1<FloatArray, Int> {
+    override fun invoke(samples: FloatArray): Int = if (onSamples(samples)) 1 else 0
+}
+
+/**
+ * A neural voice to read with: the natural voice of the app ([installed] is null) with one of its
+ * speakers, or the voice the user installed.
+ */
+data class NeuralReader(val installed: InstalledVoice?, val speaker: Int = 0) {
+    companion object {
+        val NATURAL = NeuralReader(null, VoiceChoice.Speaker.Woman.id)
+    }
+}
+
+/**
+ * Speaks with a neural voice (sherpa-onnx), fully on the phone. One thread turns the queued sentences
+ * into sound and stays a little ahead of another one that plays it, so that there is no silence
+ * between sentences. Callbacks come from a background thread.
  */
 object NeuralVoice {
     interface Listener {
@@ -218,87 +266,107 @@ object NeuralVoice {
         fun onDone(id: String)
     }
 
-    /** A sentence to say; [prepared] is its text with tashkeel, worked out ahead of playback. */
-    private class Item(val text: String, val id: String, val speed: Float, val generation: Int, val prepared: Deferred<String>)
+    /** A sentence to say; [prepared] is its text as the voice needs it, worked out ahead of playback. */
+    private class Item(val reader: NeuralReader, val id: String, val speed: Float, val generation: Int, val prepared: Deferred<String>)
+
+    /** A piece of the sound of [item]; its end when [samples] is null. */
+    private class Sound(val item: Item, val samples: FloatArray?, val sampleRate: Int)
 
     /** Tashkeel runs on the language model while earlier sentences play; cancelled on stop. */
     private var prepJob = SupervisorJob()
     private val prepScope get() = CoroutineScope(Dispatchers.Default + prepJob)
-    @Volatile private var appContext: Context? = null
 
     /** Everyone told when a sentence starts and ends; each one knows its own ids. */
     val listeners = java.util.concurrent.CopyOnWriteArraySet<Listener>()
     private val queue = LinkedBlockingQueue<Item>()
+    /** Sound that waits to be heard. When it is full, the next sentence waits too. */
+    private val sounds = ArrayBlockingQueue<Sound>(4)
     @Volatile private var generation = 0
-    @Volatile private var tts: OfflineTts? = null
-    @Volatile private var loadedFrom: File? = null
-    private var worker: Thread? = null
-    private var track: AudioTrack? = null
+    private val tts = NativeSlot<OfflineTts> { it.release() }
+    /** The voice in [tts] ([NATURAL_ID] or the folder of an installed one), null when there is none. */
+    private var loaded: String? = null
+    private var maker: Thread? = null
+    private var player: Thread? = null
+    @Volatile private var track: AudioTrack? = null
     private val lock = Any()
+    private val threadLock = Any()
 
-    /** The installed voice, when there is one that speaks the language of [text]. */
-    fun voiceFor(context: Context, text: String): InstalledVoice? {
-        if (VoiceStore.usePhoneVoice(context)) return null
-        val voice = VoiceStore.installed(context) ?: return null
-        return if (voice.isArabic == AiPrompts.isArabic(text)) voice else null
+    /** The neural voice [choice] reads [text] with, or null when that is for the phone's voice. */
+    fun readerFor(context: Context, choice: VoiceChoice, text: String): NeuralReader? = when (choice) {
+        is VoiceChoice.Natural -> NeuralReader(null, choice.speaker.id)
+        // An installed voice reads its own language only.
+        VoiceChoice.Installed -> VoiceStore.installed(context)
+            ?.takeIf { it.isArabic == AiPrompts.isArabic(text) }?.let { NeuralReader(it) }
+        is VoiceChoice.Phone -> null
     }
 
-    fun isLoaded(voice: InstalledVoice): Boolean = tts != null && loadedFrom == voice.dir
-
     /** Loads the voice (a second or two the first time). False when it cannot be used. */
-    fun load(context: Context, voice: InstalledVoice): Boolean = synchronized(lock) {
-        appContext = context.applicationContext
-        if (tts != null && loadedFrom == voice.dir) return true
+    fun load(context: Context, reader: NeuralReader): Boolean = synchronized(lock) {
+        val id = reader.installed?.dir?.path ?: NATURAL_ID
+        if (loaded == id) return true
         releaseLocked()
-        val model = voice.model ?: return false
-        val tokens = voice.tokens ?: return false
         return try {
-            val config = OfflineTtsConfig(
-                model = OfflineTtsModelConfig(
-                    vits = OfflineTtsVitsModelConfig(
-                        model = model.absolutePath,
-                        lexicon = voice.lexicon?.absolutePath.orEmpty(),
-                        tokens = tokens.absolutePath,
-                        dataDir = voice.espeakData?.absolutePath.orEmpty()
-                    ),
-                    numThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
-                    debug = false,
-                    provider = "cpu"
-                ),
-                maxNumSentences = 1
+            val model = if (reader.installed == null) naturalModel() else installedModel(reader.installed) ?: return false
+            model.numThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+            tts.set(
+                OfflineTts(
+                    assetManager = if (reader.installed == null) context.assets else null,
+                    config = OfflineTtsConfig(model = model, maxNumSentences = 1)
+                )
             )
-            tts = OfflineTts(assetManager = null, config = config)
-            loadedFrom = voice.dir
+            loaded = id
             true
         } catch (e: Throwable) {
-            tts = null
-            loadedFrom = null
+            Log.w(TAG, "The voice did not load", e)
             false
         }
     }
 
-    fun enqueue(text: String, id: String, speed: Float) {
-        val context = appContext
-        val prepared = if (context == null) {
-            CompletableDeferred(text)
-        } else {
-            prepScope.async { Diacritizer.diacritize(context, text) }
+    private fun naturalModel() = OfflineTtsModelConfig(
+        supertonic = OfflineTtsSupertonicModelConfig(
+            durationPredictor = "$NATURAL_ID/duration_predictor.int8.onnx",
+            textEncoder = "$NATURAL_ID/text_encoder.int8.onnx",
+            vectorEstimator = "$NATURAL_ID/vector_estimator.int8.onnx",
+            vocoder = "$NATURAL_ID/vocoder.int8.onnx",
+            ttsJson = "$NATURAL_ID/tts.json",
+            unicodeIndexer = "$NATURAL_ID/unicode_indexer.bin",
+            voiceStyle = "$NATURAL_ID/voice.bin"
+        )
+    )
+
+    private fun installedModel(voice: InstalledVoice): OfflineTtsModelConfig? = OfflineTtsModelConfig(
+        vits = OfflineTtsVitsModelConfig(
+            model = voice.model?.absolutePath ?: return null,
+            lexicon = voice.lexicon?.absolutePath.orEmpty(),
+            tokens = voice.tokens?.absolutePath ?: return null,
+            dataDir = voice.espeakData?.absolutePath.orEmpty()
+        )
+    )
+
+    fun enqueue(context: Context, reader: NeuralReader, text: String, id: String, speed: Float) {
+        val app = context.applicationContext
+        val prepared = when {
+            reader.installed != null -> prepScope.async { Diacritizer.diacritize(app, text) }
+            // The natural voice knows the vowels, but not how to say numbers and units in Arabic.
+            AiPrompts.isArabic(text) -> CompletableDeferred(SpokenText.arabic(text))
+            else -> CompletableDeferred(text)
         }
-        queue.put(Item(text, id, speed, generation, prepared))
-        ensureWorker()
+        queue.put(Item(reader, id, speed, generation, prepared))
+        ensureThreads()
     }
 
     /** Stops speaking and forgets the queue. */
     fun stop() {
         generation++
         queue.clear()
+        sounds.clear()
         prepJob.cancel()
         prepJob = SupervisorJob()
         track?.let {
             try {
-                it.pause()
-                it.flush()
+                it.empty()
             } catch (_: IllegalStateException) {
+                // The player let go of this track, so it is silent already.
             }
         }
     }
@@ -307,18 +375,126 @@ object NeuralVoice {
 
     private fun releaseLocked() {
         stop()
-        tts?.release()
-        tts = null
-        loadedFrom = null
+        tts.set(null)
+        loaded = null
     }
 
-    private fun ensureWorker(): Unit = synchronized(lock) {
-        if (worker?.isAlive == true) return
-        worker = Thread({ run() }, "neural-voice").apply {
-            isDaemon = true
-            start()
+    private fun ensureThreads(): Unit = synchronized(threadLock) {
+        if (maker?.isAlive != true) maker = thread(isDaemon = true, name = "neural-voice") { makeSounds() }
+        if (player?.isAlive != true) player = thread(isDaemon = true, name = "neural-voice-player") { playSounds() }
+    }
+
+    private fun makeSounds() {
+        while (true) {
+            val item = queue.take()
+            if (item.generation != generation) continue
+            val text = try {
+                runBlocking { item.prepared.await() }
+            } catch (_: CancellationException) {
+                continue
+            }
+            var rate = 0
+            tts.use { engine ->
+                if (item.generation != generation) return@use
+                rate = engine.sampleRate()
+                try {
+                    generate(engine, item, text, SamplesCallback { samples ->
+                        // The voice may use its buffer again, so the player gets a copy.
+                        if (item.generation == generation) sounds.put(Sound(item, samples.copyOf(), rate))
+                        item.generation == generation
+                    })
+                } catch (e: Exception) {
+                    Log.w(TAG, "A sentence could not be said", e)
+                }
+            }
+            if (item.generation == generation) sounds.put(Sound(item, null, rate))
         }
     }
+
+    private fun generate(engine: OfflineTts, item: Item, text: String, onSamples: SamplesCallback) {
+        if (item.reader.installed != null) {
+            engine.generateWithCallback(text, 0, item.speed, onSamples)
+            return
+        }
+        val config = GenerationConfig(
+            sid = item.reader.speaker,
+            numSteps = NATURAL_STEPS,
+            extra = mapOf("lang" to if (AiPrompts.isArabic(text)) "ar" else "en")
+        )
+        engine.generateWithConfigAndCallback(text, config, onSamples)
+    }
+
+    private fun playSounds() {
+        var playing: Item? = null
+        /** Frames given to the track since it was made or last emptied. */
+        var written = 0L
+        while (true) {
+            val sound = sounds.take()
+            val item = sound.item
+            if (item.generation != generation) continue
+            // A stop empties the track, and may have left a piece of the sentence it cut off.
+            val afterStop = playing?.generation != item.generation
+            if (item !== playing) {
+                playing = item
+                listeners.forEach { it.onStart(item.id) }
+            }
+            try {
+                if (sound.samples != null) {
+                    val before = track
+                    val track = audioTrack(sound.sampleRate)
+                    if (afterStop) track.empty()
+                    if (afterStop || track !== before) written = 0L
+                    // The natural voice blurs its words when it is made to hurry, so its sound is sped up instead.
+                    track.playbackParams = PlaybackParams().setSpeed(if (item.reader.installed == null) item.speed else 1f)
+                    track.play()
+                    written += track.write(sound.samples, item)
+                    continue
+                }
+                track?.let { track ->
+                    val end = written
+                    // The track starts to play only once it is full, which a very short sentence does not do.
+                    val missing = track.bufferSizeInFrames - written
+                    if (missing > 0) written += track.write(FloatArray(missing.toInt()), item)
+                    track.awaitHead(end, item)
+                }
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "The sound could not be played", e)
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "The sound could not be played", e)
+            }
+            if (sound.samples == null && item.generation == generation) listeners.forEach { it.onDone(item.id) }
+        }
+    }
+
+    /** Writes [samples] a little at a time, so that a stop is heard at once. Returns what was written. */
+    private fun AudioTrack.write(samples: FloatArray, item: Item): Int {
+        var at = 0
+        while (at < samples.size && item.generation == generation) {
+            val count = write(samples, at, minOf(sampleRate / 10, samples.size - at), AudioTrack.WRITE_BLOCKING)
+            if (count <= 0) break
+            at += count
+        }
+        return at
+    }
+
+    /** Waits until the frames up to [end] have been heard, so that the next sentence starts on time. */
+    private fun AudioTrack.awaitHead(end: Long, item: Item) {
+        var last = head()
+        var still = 0
+        while (last < end && item.generation == generation && still < MAX_STILL_MILLIS) {
+            Thread.sleep(15)
+            val now = head()
+            still = if (now == last) still + 15 else 0
+            last = now
+        }
+    }
+
+    private fun AudioTrack.empty() {
+        pause()
+        flush()
+    }
+
+    private fun AudioTrack.head(): Long = playbackHeadPosition.toLong() and 0xFFFFFFFFL
 
     private fun audioTrack(sampleRate: Int): AudioTrack {
         track?.let { if (it.sampleRate == sampleRate) return it else it.release() }
@@ -337,51 +513,18 @@ object NeuralVoice {
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
-            .setBufferSizeInBytes(minBuffer.coerceAtLeast(sampleRate))
+            // Room for playing at double speed.
+            .setBufferSizeInBytes((minBuffer * 3).coerceAtLeast(sampleRate))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
             .also { track = it }
     }
 
-    private fun run() {
-        while (true) {
-            val item = queue.take()
-            if (item.generation != generation) continue
-            val engine = tts ?: continue
-            val spoken = try {
-                runBlocking { item.prepared.await() }
-            } catch (_: Throwable) {
-                item.text
-            }
-            if (item.generation != generation) continue
-            val player = audioTrack(engine.sampleRate())
-            var written = 0L
-            var started = false
-            val startHead = player.playbackHeadPosition.toLong() and 0xFFFFFFFFL
-            try {
-                player.play()
-                engine.generateWithCallback(spoken, 0, item.speed) { samples ->
-                    if (item.generation != generation) return@generateWithCallback 0
-                    if (!started) {
-                        started = true
-                        listeners.forEach { it.onStart(item.id) }
-                    }
-                    player.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
-                    written += samples.size
-                    1
-                }
-                // Wait until what was written has been heard, so the next sentence starts on time.
-                while (item.generation == generation) {
-                    val played = (player.playbackHeadPosition.toLong() and 0xFFFFFFFFL) - startHead
-                    if (played >= written) break
-                    Thread.sleep(15)
-                }
-            } catch (_: Throwable) {
-            }
-            if (item.generation == generation) {
-                if (!started) listeners.forEach { it.onStart(item.id) }
-                listeners.forEach { it.onDone(item.id) }
-            }
-        }
-    }
+    private const val TAG = "NeuralVoice"
+    /** A track that does not move for this long will not go on (the phone took the sound away). */
+    private const val MAX_STILL_MILLIS = 1500
+    /** The folder of the natural voice in the app's assets (see fetchNaturalVoice in build.gradle.kts). */
+    private const val NATURAL_ID = "natural-voice"
+    /** Rounds of refining the sound: more is clearer and slower; 8 is what its makers use. */
+    private const val NATURAL_STEPS = 8
 }

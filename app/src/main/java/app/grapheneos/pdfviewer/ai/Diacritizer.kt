@@ -40,16 +40,16 @@ object Diacritizer {
     suspend fun diacritize(context: Context, text: String): String {
         if (!isEnabled(context) || !AiEngine.isReady || !needsTashkeel(text)) return text
         synchronized(cache) { cache[text] }?.let { return it }
-        val result = try {
+        val value = try {
             val builder = StringBuilder()
             AiEngine.generate(Prompt(prompt(text)), temperature = 0.0).collect { builder.append(it) }
-            accept(text, AiPrompts.cleanAnswer(builder.toString()))
+            accept(text, AiPrompts.cleanAnswer(builder.toString())) ?: text
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Throwable) {
-            null
+            // The model could not run this time (no memory to wake up); the next reading asks again.
+            return text
         }
-        val value = result ?: text
         synchronized(cache) { cache[text] = value }
         return value
     }
@@ -64,9 +64,10 @@ object Diacritizer {
 
     /** The model's answer when it is the same text plus vowels; null when it changed anything else. */
     internal fun accept(original: String, answer: String): String? {
-        val candidate = answer.trim().removePrefix("Text:").trim().trim('"', '«', '»')
-        if (candidate.isEmpty()) return null
-        return if (skeleton(candidate) == skeleton(original)) candidate else null
+        val whole = answer.trim().removePrefix("Text:").trim()
+        // Quotes around the answer may be the model's, or belong to the text.
+        return listOf(whole, whole.trim('"', '«', '»'))
+            .firstOrNull { it.isNotEmpty() && skeleton(it) == skeleton(original) }
     }
 
     /** Text without vowels, tatweel and spacing, for comparing an answer with the original. */

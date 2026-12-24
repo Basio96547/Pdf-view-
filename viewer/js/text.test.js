@@ -6,6 +6,7 @@ import {
     piecesFromTextItems,
     readingText,
     rememberSpanPieces,
+    rightToLeftLines,
     spanPiece,
 } from "./text.js";
 
@@ -102,9 +103,9 @@ describe("readingText", () => {
         expect(text(pieces)).toBe("لأنّ");
     });
 
-    it("turns back a piece that is one joined shape for several letters", () => {
-        // "في" drawn as one shape: pdf.js turned its letters around to "يف".
-        const pieces = row(["ﻞ", "ﻴ", "ﻠ", "ﺣ", "ﻹ", "ﺍ", 4, ["يف", 10], 4, "ﺮ", "ﻈ", "ﻨ", "ﺗ"]);
+    it("keeps a piece that is one joined shape for several letters", () => {
+        // "في" drawn as one shape; pdfjs_patch.js makes pdf.js name it in reading order.
+        const pieces = row(["ﻞ", "ﻴ", "ﻠ", "ﺣ", "ﻹ", "ﺍ", 4, ["في", 10], 4, "ﺮ", "ﻈ", "ﻨ", "ﺗ"]);
         expect(text(pieces)).toBe("تنظر في الإحليل");
     });
 
@@ -133,6 +134,23 @@ describe("readingText", () => {
         expect(text(pieces)).toBe("Heart failure\nCauses");
     });
 
+    it("leaves out vowel marks without a letter code, which pdf.js names by a sign", () => {
+        const pieces = [{ str: "\u064Aوم", x: 60, y: 700, width: 20, height: 12 },
+            { str: "^", x: 60, y: 690, width: 0, height: 12 }];
+        expect(text(pieces)).toBe("يوم");
+    });
+
+    it("keeps words that are in reading order already as they are", () => {
+        const line = {};
+        const pieces = [
+            { str: "دواء ", x: 90, y: 700, width: 20, height: 12, line },
+            { str: "(500 ", x: 60, y: 700, width: 20, height: 12, line },
+            { str: "mg)", x: 70, y: 700, width: 20, height: 12, line },
+            { str: "بعد", x: 90, y: 700, width: 20, height: 12, line: {} },
+        ];
+        expect(text(pieces)).toBe("دواء (500 mg)\nبعد");
+    });
+
     it("tells which piece every character comes from", () => {
         const { text: joined, sources } = readingText(row([["ab", 10], 4, ["cd", 10]]));
         expect(joined).toBe("ab cd");
@@ -140,7 +158,45 @@ describe("readingText", () => {
     });
 });
 
+describe("rightToLeftLines", () => {
+    const oneEach = (str) => str.length;
+    const words = (pieces) => rightToLeftLines(pieces, oneEach)
+        .map((line) => line.words.map(({ str, x0, x1 }) => [str, Math.round(x0), Math.round(x1)]));
+
+    it("puts a line drawn letter by letter together as words, each over its place", () => {
+        expect(words(row(["ﺖ", "ﻴ", "ﺒ", "ﻟ", "ﺍ", 4, "ﻲ", "ﻓ"]))).toEqual([[["في", 84, 96], ["البيت", 50, 80]]]);
+    });
+
+    it("splits a piece that holds the end of one word and the start of the next", () => {
+        // "بات البيت": pdf.js joins ت, the space and ا.
+        const pieces = row(["ﺖ", "ﻴ", "ﺒ", "ﻟ", ["ت ا", 18], "ﺎ", "ﺑ"]);
+        expect(words(pieces)).toEqual([[["بات", 86, 104], ["البيت", 50, 80]]]);
+    });
+
+    it("places the words of a whole line, English ones from the left", () => {
+        // On screen from the left: "دواء" at the right end, then "Beta Two", then "عند".
+        const pieces = [{ str: "دواء Beta Two عند", x: 10, y: 700, width: 170, height: 12 }];
+        expect(words(pieces)).toEqual([[["دواء", 140, 180], ["Beta", 50, 90], ["Two", 100, 130], ["عند", 10, 40]]]);
+    });
+
+    it("leaves lines without right to left text alone", () => {
+        const pieces = [...row([["Heart", 25]]), ...arabicLine()];
+        const lines = rightToLeftLines(pieces, oneEach);
+        expect(lines).toHaveLength(1);
+        expect(lines[0].indexes).toEqual(pieces.map((_, i) => i).slice(1));
+    });
+});
+
 describe("piecesFromTextItems", () => {
+    it("measures text drawn sideways along its own line", () => {
+        const [first, second] = piecesFromTextItems([
+            { str: "A", transform: [0, 12, -12, 0, 300, 40], width: 8, height: 12 },
+            { str: "B", transform: [0, 12, -12, 0, 300, 60], width: 8, height: 12 },
+        ]);
+        expect(second.x - first.x).toBeCloseTo(20);
+        expect(second.y - first.y).toBeCloseTo(0);
+    });
+
     it("takes position and size from pdf.js items", () => {
         const items = [
             { str: "A", transform: [12, 0, 0, 12, 40, 700], width: 8, height: 12, hasEOL: true },

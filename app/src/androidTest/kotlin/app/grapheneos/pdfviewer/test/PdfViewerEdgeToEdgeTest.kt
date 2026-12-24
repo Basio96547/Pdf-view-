@@ -173,8 +173,8 @@ class PdfViewerEdgeToEdgeTest {
             scenario,
             """
                 (function() {
-                    const canvas = document.getElementById('content');
-                    const value = parseFloat(getComputedStyle(canvas)['$propertyName']) || 0;
+                    const pages = document.getElementById('pages');
+                    const value = parseFloat(getComputedStyle(pages)['$propertyName']) || 0;
                     return value * globalThis.devicePixelRatio;
                 })()
             """.trimIndent()

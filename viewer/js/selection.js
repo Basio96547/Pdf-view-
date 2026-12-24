@@ -87,11 +87,10 @@ export function selectionBars(rects) {
     }));
 }
 
-/** Screen boxes of the characters [range] covers, text only (no element boxes). */
-function characterRects(doc, range) {
+/** Screen boxes of the characters [range] covers inside [root], text only (no element boxes). */
+export function characterRects(doc, range, root) {
     const rects = [];
-    const root = range.commonAncestorContainer;
-    const walker = doc.createTreeWalker(root.nodeType === TEXT_NODE ? root.parentNode : root, 4);
+    const walker = doc.createTreeWalker(root, 4);
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
         if (!range.intersectsNode(node)) {
             continue;
@@ -117,28 +116,35 @@ export function guardSelection(doc) {
     let active = new Set();
     let previous = null;
 
-    // Our own selection colour: even bars per line, drawn over the page (see selectionBars).
-    let paint = null;
+    // Our own selection colour: even bars per line, drawn over the page (see selectionBars). They
+    // are placed in fractions of their page, so they stay on the words when the page is zoomed.
+    let painted = [];
     function clearPaint() {
-        paint?.replaceChildren();
+        for (const paint of painted) {
+            paint.remove();
+        }
+        painted = [];
     }
     function paintRange(range) {
-        if (paint === null) {
-            paint = doc.createElement("div");
+        clearPaint();
+        for (const page of doc.querySelectorAll(".page")) {
+            if (!range.intersectsNode(page)) {
+                continue;
+            }
+            const box = page.getBoundingClientRect();
+            const paint = doc.createElement("div");
             paint.className = "selectionPaint";
-            doc.body.append(paint);
+            paint.append(...selectionBars(characterRects(doc, range, page)).map(function (r) {
+                const bar = doc.createElement("div");
+                bar.style.left = ((r.left - box.left) / box.width * 100) + "%";
+                bar.style.top = ((r.top - box.top) / box.height * 100) + "%";
+                bar.style.width = ((r.right - r.left) / box.width * 100) + "%";
+                bar.style.height = ((r.bottom - r.top) / box.height * 100) + "%";
+                return bar;
+            }));
+            page.append(paint);
+            painted.push(paint);
         }
-        const x = doc.defaultView?.scrollX ?? 0;
-        const y = doc.defaultView?.scrollY ?? 0;
-        const bars = selectionBars(characterRects(doc, range)).map(function (r) {
-            const bar = doc.createElement("div");
-            bar.style.left = (r.left + x) + "px";
-            bar.style.top = (r.top + y) + "px";
-            bar.style.width = (r.right - r.left) + "px";
-            bar.style.height = (r.bottom - r.top) + "px";
-            return bar;
-        });
-        paint.replaceChildren(...bars);
     }
 
     function catcherFor(layer) {

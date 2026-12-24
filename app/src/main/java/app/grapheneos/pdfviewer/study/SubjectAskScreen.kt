@@ -1,18 +1,10 @@
 package app.grapheneos.pdfviewer.study
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -35,6 +27,13 @@ import app.grapheneos.pdfviewer.ai.ModelStore
 import app.grapheneos.pdfviewer.ai.Prompt
 import app.grapheneos.pdfviewer.search.Excerpt
 import app.grapheneos.pdfviewer.ui.FullScreenPanel
+import app.grapheneos.pdfviewer.ui.GlassButton
+import app.grapheneos.pdfviewer.ui.GlassCard
+import app.grapheneos.pdfviewer.ui.GlassField
+import app.grapheneos.pdfviewer.ui.GlassLine
+import app.grapheneos.pdfviewer.ui.GlassList
+import app.grapheneos.pdfviewer.ui.GlassProgress
+import app.grapheneos.pdfviewer.ui.rememberGlassGlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +48,7 @@ fun SubjectAskScreen(subject: Subject, onOpen: (LecturePage) -> Unit, onDismiss:
     var question by rememberSaveable { mutableStateOf("") }
     var pages by remember { mutableStateOf(emptyList<LecturePage>()) }
     var answer by remember { mutableStateOf("") }
+    var writing by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
     val engine by AiEngine.state.collectAsState()
     val lectures by produceState<List<LecturePages>?>(null, subject) {
@@ -59,6 +59,7 @@ fun SubjectAskScreen(subject: Subject, onOpen: (LecturePage) -> Unit, onDismiss:
         val all = lectures ?: return
         job?.cancel()
         answer = ""
+        writing = false
         job = scope.launch {
             pages = withContext(Dispatchers.Default) { StudyLogic.bestPages(question, all, if (ask) 6 else 30) }
             if (!ask || pages.isEmpty()) return@launch
@@ -68,6 +69,7 @@ fun SubjectAskScreen(subject: Subject, onOpen: (LecturePage) -> Unit, onDismiss:
                 val text = all.first { it.key == hit.key }.pages[hit.page - 1]
                 Excerpt(i + 1, text.take(room))
             }
+            writing = true
             try {
                 val builder = StringBuilder()
                 AiEngine.generate(Prompt(AiPrompts.askCited(question, excerpts))).collect {
@@ -79,40 +81,42 @@ fun SubjectAskScreen(subject: Subject, onOpen: (LecturePage) -> Unit, onDismiss:
             } catch (e: Exception) {
                 answer = e.message ?: e.javaClass.simpleName
             }
+            writing = false
         }
     }
 
     FullScreenPanel(stringResource(R.string.subject_ask), onDismiss) {
-        OutlinedTextField(
-            value = question,
-            onValueChange = { question = it },
-            placeholder = { Text(stringResource(R.string.subject_question)) },
-            modifier = Modifier.fillMaxWidth()
-        )
+        GlassField(question, { question = it }, stringResource(R.string.subject_question), Modifier.fillMaxWidth(), maxLines = 5)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = { search(false) }, enabled = question.isNotBlank() && lectures != null) {
-                Text(stringResource(R.string.subject_search))
-            }
+            GlassButton(stringResource(R.string.subject_search), { search(false) }, enabled = question.isNotBlank() && lectures != null)
             if (engine is EngineState.Ready) {
-                Button(onClick = { search(true) }, enabled = question.isNotBlank() && lectures != null) {
-                    Text(stringResource(R.string.subject_ask_ai))
-                }
+                GlassButton(
+                    stringResource(R.string.subject_ask_ai), { search(true) },
+                    enabled = question.isNotBlank() && lectures != null, prominent = true
+                )
             } else {
                 ModelStore.activeModel(context)?.let { model ->
-                    Button(onClick = { scope.launch { AiEngine.load(context, model) } }, enabled = engine !is EngineState.Loading) {
-                        Text(stringResource(R.string.subject_load_model))
-                    }
+                    GlassButton(
+                        stringResource(R.string.subject_load_model), { scope.launch { AiEngine.load(context, model) } },
+                        enabled = engine !is EngineState.Loading, prominent = true
+                    )
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (answer.isNotEmpty()) item { SelectionContainer { Text(answer, Modifier.padding(bottom = 12.dp)) } }
-            items(pages.withIndex().toList(), key = { "${it.value.key}-${it.value.page}" }) { (i, hit) ->
-                Text(
-                    "[${i + 1}] ${hit.name} · " + stringResource(R.string.page_short, hit.page),
-                    Modifier.fillMaxWidth().clickable { onOpen(hit) }.padding(vertical = 10.dp)
-                )
-                HorizontalDivider()
+        GlassList {
+            if (writing || answer.isNotEmpty()) item {
+                GlassCard(Modifier.fillMaxWidth(), glow = rememberGlassGlow(writing)) {
+                    if (answer.isEmpty()) GlassProgress() else SelectionContainer { Text(answer) }
+                }
+            }
+            if (pages.isNotEmpty()) item {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Column {
+                        pages.forEachIndexed { i, hit ->
+                            GlassLine("[${i + 1}] ${hit.name} · " + stringResource(R.string.page_short, hit.page)) { onOpen(hit) }
+                        }
+                    }
+                }
             }
         }
     }

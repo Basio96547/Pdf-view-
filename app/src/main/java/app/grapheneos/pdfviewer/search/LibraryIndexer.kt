@@ -19,8 +19,6 @@ import kotlin.coroutines.coroutineContext
  */
 object LibraryIndexer {
 
-    private const val MAX_PAGES = 600
-
     private val getTextContents: Method? by lazy {
         try {
             PdfRenderer.Page::class.java.getMethod("getTextContents")
@@ -31,12 +29,23 @@ object LibraryIndexer {
 
     val isSupported: Boolean get() = getTextContents != null
 
+    /** How many of a document's [pageCount] pages are read: all of them, or search misses the rest. */
+    internal fun pagesToRead(pageCount: Int): Int = pageCount
+
+    /**
+     * Whether an open lecture's text must be read for search: it is not in the index, or the index
+     * holds only the first [indexedPages] of its [documentPages] pages.
+     */
+    internal fun needsReading(indexedPages: Int?, documentPages: Int): Boolean =
+        indexedPages == null || indexedPages < documentPages
+
     /** Indexes the files that are not in the index yet, newest first. Returns how many were added. */
     suspend fun indexNew(context: Context, files: List<PdfFile>, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): Int =
         withContext(Dispatchers.IO) {
             val index = SearchIndex.get(context)
             val keyed = files.associateBy { DocKey.of(it.name, it.sizeBytes) }
-            index.retain(keyed.keys)
+            // No file at all is a phone whose media list is not ready, not a deleted library.
+            if (keyed.isNotEmpty()) index.retain(keyed.mapValues { it.value.uri })
             if (!isSupported) return@withContext 0
             val known = index.indexedKeys()
             val todo = keyed.filterKeys { it !in known }.entries.sortedByDescending { it.value.modifiedSeconds }
@@ -59,7 +68,7 @@ object LibraryIndexer {
         return try {
             context.contentResolver.openFileDescriptor(file.uri, "r")?.use { descriptor: ParcelFileDescriptor ->
                 PdfRenderer(descriptor).use { renderer ->
-                    val count = renderer.pageCount.coerceAtMost(MAX_PAGES)
+                    val count = pagesToRead(renderer.pageCount)
                     buildList {
                         for (i in 0 until count) {
                             coroutineContext.ensureActive()

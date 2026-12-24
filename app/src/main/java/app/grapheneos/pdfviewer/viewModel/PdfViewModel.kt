@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.grapheneos.pdfviewer.R
+import app.grapheneos.pdfviewer.PaperTexture
 import app.grapheneos.pdfviewer.ReadingMode
 import app.grapheneos.pdfviewer.ReadingPrefs
 import app.grapheneos.pdfviewer.library.RecentFiles
@@ -116,15 +117,6 @@ class PdfViewModel(
         _pageIndicator.value++
     }
 
-    enum class PasswordStatus {
-        MissingPassword,
-        InvalidPassword,
-        Validated
-    }
-
-    private val _passwordStatus = MutableStateFlow(PasswordStatus.MissingPassword)
-    val passwordStatus: StateFlow<PasswordStatus> = _passwordStatus.asStateFlow()
-
     private val _showPasswordDialog = MutableStateFlow(false)
     val showPasswordDialog: StateFlow<Boolean> = _showPasswordDialog.asStateFlow()
 
@@ -146,7 +138,6 @@ class PdfViewModel(
     fun requestPasswordPrompt() {
         passwordAsked = true
         _showPasswordDialog.value = true
-        _passwordStatus.value = PasswordStatus.MissingPassword
     }
 
     fun dismissPasswordPrompt() {
@@ -154,13 +145,11 @@ class PdfViewModel(
     }
 
     fun invalidPassword() {
-        _passwordStatus.value = PasswordStatus.InvalidPassword
         _invalidPasswordEvent.trySend(Unit)
     }
 
     fun validated() {
         passwordAsked = false
-        _passwordStatus.value = PasswordStatus.Validated
         dismissPasswordPrompt()
     }
 
@@ -244,6 +233,13 @@ class PdfViewModel(
     fun setReadingMode(mode: ReadingMode) {
         _readingMode.value = mode
         ReadingPrefs.save(getApplication(), mode)
+    }
+
+    private val _paperTexture = MutableStateFlow(ReadingPrefs.loadPaperTexture(application))
+    val paperTexture: StateFlow<PaperTexture> = _paperTexture.asStateFlow()
+    fun setPaperTexture(texture: PaperTexture) {
+        _paperTexture.value = texture
+        ReadingPrefs.savePaperTexture(getApplication(), texture)
     }
 
     /** Whether wide white page margins are trimmed so the content fills the screen. */

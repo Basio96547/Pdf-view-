@@ -144,6 +144,10 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
     @JavascriptInterface
     fun getReadingMode(): String = viewModel.readingMode.value.jsName
 
+    /** Strength of the paper's fibres, for `viewer/js/paper.js`. */
+    @JavascriptInterface
+    fun getPaperTexture(): Float = viewModel.paperTexture.value.strength
+
     @JavascriptInterface
     fun getTrimMargins(): Boolean = viewModel.trimMargins.value
 

@@ -1,0 +1,47 @@
+Endocrinology for students - Lecture 1
+Outline: what is a hormone, how it is measured, and the main glands. What you should know at the end of this lecture is listed in the objectives. There are also questions for the exam.
+===
+Hypothalamus and pituitary
+The anterior pituitary releases TSH, ACTH, GH, prolactin, LH and FSH under control of hypothalamic factors. The posterior pituitary stores oxytocin and vasopressin.
+===
+Growth hormone
+Excess before the growth plates close gives gigantism; after closure it gives acromegaly with large hands and jaw. IGF-1 is the screening test. Octreotide and surgery are used for treatment.
+===
+Prolactin
+A prolactinoma causes galactorrhoea, loss of periods and infertility. Dopamine agonists such as cabergoline shrink the tumour. Antipsychotics raise prolactin by blocking dopamine.
+===
+Thyroid hormone synthesis
+Iodide is trapped by the sodium iodide symporter, oxidised by thyroid peroxidase and coupled to thyroglobulin. T4 is converted to the active T3 in peripheral tissues.
+===
+Hyperthyroidism
+Graves disease is caused by antibodies that stimulate the TSH receptor. Patients lose weight, sweat, tremble and may have bulging eyes. Carbimazole, propylthiouracil, radioactive iodine or surgery are the options.
+===
+Hypothyroidism
+Hashimoto thyroiditis is the commonest cause where iodine is sufficient. Fatigue, weight gain, cold intolerance and constipation. Replacement with levothyroxine is monitored by TSH.
+===
+Adrenal cortex
+The zona glomerulosa makes aldosterone, the fasciculata makes cortisol and the reticularis makes androgens.
+===
+Cushing syndrome
+Long term steroid tablets are the commonest cause. Moon face, central obesity, purple striae and thin skin. The dexamethasone suppression test helps with the diagnosis.
+===
+Addison disease
+Autoimmune destruction of the adrenal glands. Low blood pressure, darkening of the skin, low sodium and high potassium. An adrenal crisis is treated with intravenous hydrocortisone and saline.
+===
+Phaeochromocytoma
+A tumour of the adrenal medulla that secretes catecholamines. Attacks of headache, sweating and palpitations with very high blood pressure. Give an alpha blocker before a beta blocker.
+===
+Type 1 diabetes
+Autoimmune loss of beta cells, usually in the young. Insulin is always required. Ketoacidosis presents with vomiting, deep breathing and a fruity smell.
+===
+Type 2 diabetes
+Insulin resistance with gradual beta cell failure. Metformin is first line and lowers hepatic glucose output; it should be avoided in severe renal failure because of lactic acidosis. SGLT2 inhibitors protect the heart.
+===
+Hypoglycaemia
+Glucose below 70 mg/dL with trembling, hunger and confusion. A conscious patient takes 15 g of sugar; an unconscious one receives glucagon or intravenous dextrose.
+===
+Calcium and parathyroid hormone
+Parathyroid hormone raises blood calcium by acting on bone and kidney and by activating vitamin D. Primary hyperparathyroidism is usually a single adenoma.
+===
+Osteoporosis
+Low bone density in women after the menopause. Bisphosphonates such as alendronate are taken upright with a full glass of water to protect the oesophagus.

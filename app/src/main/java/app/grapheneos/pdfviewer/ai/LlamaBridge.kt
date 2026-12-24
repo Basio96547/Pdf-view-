@@ -88,7 +88,7 @@ internal object LlamaBridge {
     fun generate(prompt: String, temperature: Float): Flow<String> = callbackFlow {
         launch(Dispatchers.Default) {
             val callback = TokenCallback { bytes -> trySendBlocking(bytes.toString(Charsets.UTF_8)) }
-            when (nativeGenerate(prompt, MAX_ANSWER_TOKENS, temperature, callback)) {
+            when (nativeGenerate(prompt.toByteArray(), MAX_ANSWER_TOKENS, temperature, callback)) {
                 OK, CANCELLED -> close()
                 PROMPT_TOO_LONG -> close(IllegalStateException("The text is too long for the model"))
                 else -> close(IllegalStateException("The model could not answer"))
@@ -108,7 +108,7 @@ internal object LlamaBridge {
     private external fun nativeContextSize(): Int
     private external fun nativeSetGpuLimit(percent: Int)
     private external fun nativeGenerate(
-        prompt: String,
+        prompt: ByteArray,
         maxTokens: Int,
         temperature: Float,
         callback: TokenCallback

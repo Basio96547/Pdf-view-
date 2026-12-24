@@ -1,19 +1,15 @@
 package app.grapheneos.pdfviewer.study
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,7 +29,13 @@ import app.grapheneos.pdfviewer.ai.CardDraft
 import app.grapheneos.pdfviewer.ai.DeckStore
 import app.grapheneos.pdfviewer.ai.Flashcard
 import app.grapheneos.pdfviewer.ui.FullScreenPanel
+import app.grapheneos.pdfviewer.ui.GlassAction
 import app.grapheneos.pdfviewer.ui.GlassAlertDialog
+import app.grapheneos.pdfviewer.ui.GlassButton
+import app.grapheneos.pdfviewer.ui.GlassCard
+import app.grapheneos.pdfviewer.ui.GlassField
+import app.grapheneos.pdfviewer.ui.GlassList
+import app.grapheneos.pdfviewer.ui.writtenAs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,34 +66,22 @@ fun DeckScreen(onDismiss: () -> Unit, onChanged: () -> Unit) {
     }
 
     FullScreenPanel(stringResource(R.string.deck_title, cards.size), onDismiss) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text(stringResource(R.string.deck_search)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.deck_add))
-        }
-        LazyColumn(Modifier.fillMaxSize()) {
+        GlassField(query, { query = it }, stringResource(R.string.deck_search), Modifier.fillMaxWidth(), singleLine = true, icon = Icons.Default.Search)
+        GlassButton(stringResource(R.string.deck_add), { adding = true }, Modifier.fillMaxWidth(), icon = Icons.Default.Add, prominent = true)
+        GlassList {
             items(shown, key = { it.id }) { card ->
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { editing = card }
-                        .padding(vertical = 10.dp)
-                ) {
-                    Text(card.front, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        card.back,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                GlassCard(Modifier.fillMaxWidth(), onClick = { editing = card }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(card.front, style = LocalTextStyle.current.writtenAs(card.front), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            card.back,
+                            style = MaterialTheme.typography.bodySmall.writtenAs(card.back),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                HorizontalDivider()
             }
         }
     }
@@ -130,10 +120,10 @@ private fun CardEditor(
         title = { Text(stringResource(if (card == null) R.string.deck_add else R.string.deck_edit)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(front, { front = it }, label = { Text(stringResource(R.string.deck_front)) }, maxLines = 6)
-                OutlinedTextField(back, { back = it }, label = { Text(stringResource(R.string.deck_back)) }, maxLines = 8)
+                GlassField(front, { front = it }, stringResource(R.string.deck_front), Modifier.fillMaxWidth(), maxLines = 6)
+                GlassField(back, { back = it }, stringResource(R.string.deck_back), Modifier.fillMaxWidth(), maxLines = 8)
                 if (onDelete != null) {
-                    TextButton(onClick = { if (confirmDelete) onDelete() else confirmDelete = true }) {
+                    GlassAction(onClick = { if (confirmDelete) onDelete() else confirmDelete = true }) {
                         Text(
                             stringResource(if (confirmDelete) R.string.deck_delete_confirm else R.string.highlight_delete),
                             color = MaterialTheme.colorScheme.error
@@ -143,10 +133,14 @@ private fun CardEditor(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(front, back) }, enabled = front.isNotBlank() && (back.isNotBlank() || card?.image?.isNotEmpty() == true)) {
+            GlassAction(
+                onClick = { onSave(front, back) },
+                enabled = front.isNotBlank() && (back.isNotBlank() || card?.image?.isNotEmpty() == true),
+                prominent = true
+            ) {
                 Text(stringResource(R.string.action_save_short))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+        dismissButton = { GlassAction(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }

@@ -2,10 +2,12 @@ package app.grapheneos.pdfviewer.ai
 
 import android.content.Context
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.webkit.WebView
@@ -33,6 +35,26 @@ class AiWebView(context: Context) : WebView(context) {
     val selectionMenu: StateFlow<SelectionMenuState?> = _selectionMenu.asStateFlow()
 
     private var floatingMode: GlassActionMode? = null
+
+    /** The page has scrolled to y px; true when a finger did it, false for a jump or a zoom. */
+    var onScrolled: ((y: Int, byHand: Boolean) -> Unit)? = null
+    private var lastByHand = 0L
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        // Two fingers zoom; what moves then is not a scroll.
+        if (event.pointerCount > 1) lastByHand = 0L
+        else if (event.actionMasked == MotionEvent.ACTION_MOVE) lastByHand = event.eventTime
+        return super.onTouchEvent(event)
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        val now = SystemClock.uptimeMillis()
+        // A fling goes on after the finger: every step of it belongs to the one before.
+        val byHand = now - lastByHand < HAND_GAP_MS
+        if (byHand) lastByHand = now
+        onScrolled?.invoke(t, byHand)
+    }
 
     override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
         val original = callback ?: return super.startActionMode(callback, type)
@@ -207,6 +229,7 @@ class AiWebView(context: Context) : WebView(context) {
 
     private companion object {
         const val MENU_BASE = 0x4200
+        const val HAND_GAP_MS = 250L
     }
 }
 

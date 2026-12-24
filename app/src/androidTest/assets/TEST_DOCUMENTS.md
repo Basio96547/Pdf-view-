@@ -59,3 +59,13 @@ The LaTeX files are used to generate test PDFs.
 ```bash
 qpdf --encrypt testpass testpass 256 -- test-encrypted.pdf test-encrypted.pdf
 ```
+
+---
+
+## 4. `test-arabic.pdf`
+
+An Arabic page as LibreOffice writes it: one text item per run, stored in the order it is drawn (left
+to right), with لا as a single glyph. Made from an HTML page with `soffice --convert-to pdf`; its first
+paragraph reads:
+
+> المضادات الحيوية أدوية تقتل الجراثيم أو توقف نموها، ولا تفيد في علاج الأمراض الفيروسية.

@@ -17,10 +17,6 @@ const ONLY_MARKS = /^\p{M}+$/u;
 // pdf.js puts a space before a mark that is drawn back over the letter before it.
 const MARK_PIECE = /^\s*(\p{M}+)\s*$/u;
 const PRESENTATION_FORM = /[ﭐ-﷿ﹰ-﻾]/gu;
-const HAS_PRESENTATION_FORM = /[ﭐ-﷿ﹰ-﻾]/u;
-const ARABIC = /\p{Script=Arabic}/u;
-// Arabic letters that never join the letter after them.
-const ENDS_JOIN = /[ءآأؤإاةدذرزوٱژۀۃۄۅۆۇۈۉۊۋۍۏےۓ]/u;
 const MIRRORED = {
     "(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{",
     "<": ">", ">": "<", "«": "»", "»": "«", "‹": "›", "›": "‹",
@@ -34,6 +30,8 @@ const MIRRORED = {
  * @property {number} [width]
  * @property {number} [height] about the font size
  * @property {boolean} [eol] a line ends after this piece
+ * @property {object} [line] set on words that are in reading order already (see textlayer.js): the
+ *   line they belong to
  */
 
 /** Plain letters for Arabic shaped forms: "ﻋ" becomes "ع", "ﻻ" becomes "لا". */
@@ -60,6 +58,14 @@ export function direction(text) {
     return ltr ? "L" : "N";
 }
 
+/**
+ * Whether [piece] is not text at all. Some programs (LibreOffice) give vowel marks no letter code,
+ * and pdf.js then names them by a sign such as "^", drawn without any width.
+ */
+export function isStray(piece) {
+    return piece.width === 0 && /^[!-~]$/u.test(piece.str ?? "");
+}
+
 /** Pieces grouped into lines: a line ends after a piece marked [eol], or where the baseline moves. */
 function splitLines(pieces) {
     const lines = [];
@@ -69,7 +75,12 @@ function splitLines(pieces) {
         if (typeof piece.str !== "string") {
             return;
         }
-        if (piece.str !== "") {
+        if (line.length > 0 && line[line.length - 1].piece.line !== piece.line) {
+            lines.push(line);
+            line = [];
+            baseline = null;
+        }
+        if (piece.str !== "" && !isStray(piece)) {
             // Marks are drawn above or below the line; they do not start another one.
             const marks = MARK_PIECE.test(foldPresentationForms(piece.str));
             if (line.length > 0 && baseline !== null && !marks && Number.isFinite(piece.y) &&
@@ -194,43 +205,6 @@ function glueMarks(units) {
     return out;
 }
 
-/** Letters of [text], without marks and spaces. */
-function letters(text) {
-    return Array.from(text).filter((c) => !MARK.test(c) && !/\s/u.test(c));
-}
-
-/** Whether some letter of [text] joins the letter right after it ("بت" yes, "دا" no). */
-function hasJoin(text) {
-    const chars = letters(text);
-    return chars.some((c, i) => i + 1 < chars.length && ARABIC.test(c) && !ENDS_JOIN.test(c) &&
-        ARABIC.test(chars[i + 1]));
-}
-
-/**
- * pdf.js turns every right to left piece around, taking its letters to be in screen order. On a
- * line drawn letter by letter that is wrong for a piece that is one drawn shape standing for several
- * letters, such as "في" drawn as one joined shape: its letters were in reading order already.
- *
- * On such a line, joined letters are drawn as pieces of their own (they overlap), and a piece with
- * several letters is either one shape or unjoined letters that pdf.js put together. So a piece that,
- * as pdf.js turned it, has a letter joining the next one, is one shape that must be turned back.
- */
-function unturnJoinedShapes(units) {
-    const rtl = units.filter((u) => direction(u.str) === "R" && !ONLY_MARKS.test(u.str));
-    const single = rtl.filter((u) => letters(u.raw).length === 1).length;
-    if (rtl.length < 4 || single < 0.8 * rtl.length) {
-        return;
-    }
-    for (const unit of rtl) {
-        const count = letters(unit.raw).length;
-        // Shapes named by a shaped form ("ﻻ") are already single letter codes.
-        if (count >= 2 && count <= 3 && !/\s/u.test(unit.str) && !HAS_PRESENTATION_FORM.test(unit.raw) &&
-            hasJoin(unit.str)) {
-            unit.str = (unit.str.match(/\P{M}\p{M}*/gu) ?? [unit.str]).reverse().join("");
-        }
-    }
-}
-
 /** A line whose pieces have no positions: in the given order, with a space between pieces. */
 function plainLine(units) {
     const out = [];
@@ -321,7 +295,6 @@ function bidiLine(units, pageDirection) {
     // marks); those are not gaps between words. Real gaps are measured below.
     const tallest = Math.max(...units.map((u) => u.height));
     const kept = units.filter((u) => !(/^\s*$/u.test(u.str) && u.width < 0.1 * tallest));
-    unturnJoinedShapes(kept);
     let sorted = glueMarks(kept).sort((a, b) => a.x - b.x);
     // Spaces where the page leaves a gap between pieces.
     const spaced = [];
@@ -384,6 +357,9 @@ function unturnLtrRuns(units) {
 }
 
 function lineUnits(line, pageDirection) {
+    if (line[0]?.piece.line !== undefined) {
+        return line.map(({ piece, index }) => ({ str: piece.str, src: new Array(piece.str.length).fill(index) }));
+    }
     const units = line.map(unitOf);
     if (!units.every((u) => Number.isFinite(u.x) && Number.isFinite(u.width))) {
         return plainLine(units);
@@ -404,16 +380,7 @@ function lineUnits(line, pageDirection) {
 export function readingText(pieces) {
     let text = "";
     const sources = [];
-    let rtl = 0;
-    let ltr = 0;
-    for (const piece of pieces) {
-        if (typeof piece.str === "string") {
-            const counts = letterCounts(foldPresentationForms(piece.str));
-            rtl += counts.rtl;
-            ltr += counts.ltr;
-        }
-    }
-    const pageDirection = rtl >= ltr ? "R" : "L";
+    const pageDirection = directionOfPage(pieces);
     splitLines(pieces).forEach((line, n) => {
         if (n > 0) {
             text += "\n";
@@ -425,6 +392,84 @@ export function readingText(pieces) {
         }
     });
     return { text, sources };
+}
+
+/** "R" for a page with more right to left letters than others, "L" otherwise. */
+function directionOfPage(pieces) {
+    let rtl = 0;
+    let ltr = 0;
+    for (const piece of pieces) {
+        if (typeof piece.str === "string") {
+            const counts = letterCounts(foldPresentationForms(piece.str));
+            rtl += counts.rtl;
+            ltr += counts.ltr;
+        }
+    }
+    return rtl >= ltr ? "R" : "L";
+}
+
+/**
+ * The lines of a page that hold right to left text, as words in reading order with their place on
+ * the page.
+ *
+ * @param {Piece[]} pieces
+ * @param {(text: string, index: number) => number} measure width of [text] in the font of piece
+ *   [index], in any unit
+ * @returns {{indexes: number[], words: {str: string, x0: number, x1: number, index: number}[]}[]}
+ *   the pieces that make up each line, and its words with the piece each starts in
+ */
+export function rightToLeftLines(pieces, measure) {
+    const pageDirection = directionOfPage(pieces);
+    const lines = [];
+    for (const line of splitLines(pieces)) {
+        const placed = line.every(({ piece }) => Number.isFinite(piece.x) && Number.isFinite(piece.width));
+        if (placed && line.some(({ piece }) => direction(foldPresentationForms(piece.str)) === "R")) {
+            const words = lineWords(lineUnits(line, pageDirection), measure);
+            lines.push({ indexes: line.map(({ index }) => index), words });
+        }
+    }
+    return lines;
+}
+
+/** The words of a line's units, which are in reading order; a unit may hold several words, or a part of one. */
+function lineWords(units, measure) {
+    const words = [];
+    let word = null;
+    for (const unit of units) {
+        if (unit.x === undefined) {
+            word = null;
+            continue;
+        }
+        const index = unit.src[0];
+        const parts = unit.str.split(/(\s+)/u).filter((str) => str !== "")
+            .map((str) => ({ str, src: [], dir: direction(str), size: measure(str, index) }));
+        const total = parts.reduce((sum, part) => sum + part.size, 0) || 1;
+        parts.forEach((part, i) => {
+            part.id = i;
+        });
+        // Where each part is drawn: along the unit's direction, runs of the other one turned around.
+        const drawn = unit.dir === "R" ? unturnLtrRuns(parts) : turnRuns(parts, "R");
+        let done = 0;
+        for (const part of drawn) {
+            const size = part.size / total * unit.width;
+            const x0 = unit.dir === "R" ? unit.x + unit.width - done - size : unit.x + done;
+            Object.assign(parts[part.id], { x0, x1: x0 + size });
+            done += size;
+        }
+        for (const part of parts) {
+            if (/^\s/u.test(part.str)) {
+                word = null;
+            } else if (word === null) {
+                word = { str: part.str, x0: part.x0, x1: part.x1, index };
+                words.push(word);
+            } else {
+                word.str += part.str;
+                word.x0 = Math.min(word.x0, part.x0);
+                word.x1 = Math.max(word.x1, part.x1);
+            }
+        }
+    }
+    return words;
 }
 
 const spanPieces = new WeakMap();
@@ -441,6 +486,11 @@ export function rememberSpanPieces(divs, items) {
             spanPieces.set(div, pieces[i]);
         }
     });
+}
+
+/** Remembers a word put on the page by textlayer.js. */
+export function rememberSpanPiece(span, piece) {
+    spanPieces.set(span, piece);
 }
 
 /** A text layer span as a piece, where it is drawn; [str] is its text by default. */
@@ -470,10 +520,14 @@ export function piecesFromTextItems(items) {
         if (!Array.isArray(t)) {
             return { str: item.str, eol: item.hasEOL === true };
         }
+        // Along and across the line, so that text drawn sideways (a turned slide) has lines too.
+        const angle = Math.atan2(t[1], t[0]);
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
         return {
             str: item.str,
-            x: t[4],
-            y: t[5],
+            x: t[4] * cos + t[5] * sin,
+            y: t[5] * cos - t[4] * sin,
             width: item.width,
             height: item.height || Math.hypot(t[2], t[3]),
             eol: item.hasEOL === true,

@@ -50,9 +50,20 @@ npm test
   and sorting by recent / name / size. On Android 11+ it asks for "All files access" so that documents
   can be listed; on older versions it asks for the regular storage permission. Files can still be opened
   with the system file picker without any permission.
-- **Paper reading mode**: page whites are multiplied with a paper tone and a subtle grain texture
-  (`viewer/js/paper.js`). Choose *Paper*, *Warm paper (night)* or *Original (white)* from the viewer menu
-  under *Reading mode*; the choice is remembered.
+- **Paper reading mode** (`viewer/js/paper.js`): white becomes a sheet of book paper and black becomes
+  soft ink (12.6:1), with fibres lit from the top left at one texel per screen pixel, fixed to the page.
+  Choose *Paper*, *Warm paper (night)*, which is darker and warmer (9:1), or *Original (white)* from the
+  viewer menu under *Reading mode*; a new choice soaks into the page once from the menu button (at once
+  when the phone is set to less motion). The texture can be smooth, normal or strong; its relief stays
+  under 2 % RMS. Only the view changes: shared and exported PDFs and the pictures sent to OCR and the
+  assistant keep the original pages.
+- **Page follows the room's light** (`PaperLight.kt`, off by default, only on phones with a light sensor):
+  in the paper modes the screen brightness follows the light sensor, slowly and only for lasting changes,
+  with at most a dim page from 20:00 to 06:00. Android does not tell apps how bright a screen really is,
+  so a usual panel is assumed and a *Darker / Lighter* slider corrects it. Leaving the app or the mode
+  gives the brightness back to the phone. It needs no permission. Not tried on a phone yet.
+- **Text size on this page**: the *Reading mode* dialog says whether the text is small at the current zoom
+  (small letters under 6.4 dp, worked out from the PDF's own text) and offers one button that enlarges it.
 - **On-device AI assistant** (`app/src/main/java/app/grapheneos/pdfviewer/ai`): install a LiteRT-LM model
   (`.litertlm`, for example Gemma 3n) or a GGUF model run with llama.cpp (`.gguf`, for example Qwen3) from
   the phone's storage and use it offline to summarize, explain, simplify or
@@ -102,6 +113,11 @@ npm test
   the page number, to be checked against it) and *Hide parts to memorize* in the viewer menu for picture cards.
 - **Also:** search inside the open lecture, card management, saved answers, export of a PDF with highlights and
   ink, and keep screen on.
+- **Natural voice**: *Read aloud* and listen mode speak Arabic and English with a voice close to a human one,
+  fully offline: [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) (OpenRAIL-M, its licence is in
+  `app/src/main/assets/natural-voice-LICENSE.txt`), downloaded and checked at build time and packed in the APK.
+  The voice menu, in the assistant's model list and on the listen bar, offers a woman's and a man's voice and
+  every speech engine of the phone, such as Samsung's. Numbers, units and Greek letters are read as Arabic words.
 - **Installable neural voice**: reading aloud and listen mode can use a Piper / VITS voice installed
   from the phone's storage (a sherpa-onnx voice archive, `.tar.bz2` or `.zip`), run fully offline with
   [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 1.13.8 (Apache-2.0, the last release with espeak-ng).

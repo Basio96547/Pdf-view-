@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fitSize, joinTextItems } from "./ai.js";
+import { joinTextItems } from "./ai.js";
 
 describe("joinTextItems", () => {
     it("joins items with spaces and keeps line ends", () => {
@@ -25,16 +25,5 @@ describe("joinTextItems", () => {
 
     it("returns an empty string for no items", () => {
         expect(joinTextItems([])).toBe("");
-    });
-});
-
-describe("fitSize", () => {
-    it("scales down the longest side", () => {
-        expect(fitSize(2000, 1000, 1000)).toEqual({ width: 1000, height: 500 });
-        expect(fitSize(1000, 4000, 1000)).toEqual({ width: 250, height: 1000 });
-    });
-
-    it("never scales up", () => {
-        expect(fitSize(300, 200, 1000)).toEqual({ width: 300, height: 200 });
     });
 });

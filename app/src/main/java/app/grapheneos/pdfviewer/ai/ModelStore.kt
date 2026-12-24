@@ -5,19 +5,26 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import kotlin.coroutines.coroutineContext
 
 /** What an installed model file is for, by its extension. */
-enum class ModelKind(val extension: String) {
+enum class ModelKind(val extension: String, private val magic: String) {
     /** LiteRT-LM package, for example Gemma 3n (text and images). */
-    LiteRt(".litertlm"),
+    LiteRt(".litertlm", "LITERTLM"),
     /** GGUF language model run with llama.cpp, for example Qwen3. */
-    Gguf(".gguf"),
-    /** Whisper speech recognition model in ggml format, for example ggml-small.bin. */
-    Whisper(".bin");
+    Gguf(".gguf", "GGUF"),
+    /** Whisper speech recognition model in ggml format, for example ggml-small.bin ("ggml" as a little-endian number). */
+    Whisper(".bin", "lmgg");
+
+    /** Whether a file that begins with [header] is what its extension says. */
+    fun matches(header: ByteArray): Boolean = header.decodeToString().startsWith(magic)
 
     companion object {
         fun of(name: String): ModelKind? = entries.firstOrNull { name.endsWith(it.extension, ignoreCase = true) }
@@ -48,6 +55,7 @@ object ModelStore {
     private const val PREFS = "ai_prefs"
     private const val KEY_ACTIVE = "active_model"
     private const val FREE_SPACE_MARGIN = 100L * 1024 * 1024
+    private const val HEADER_BYTES = 8
 
     fun directory(context: Context): File =
         File(context.filesDir, "models").also { it.mkdirs() }
@@ -109,18 +117,42 @@ object ModelStore {
         val name = safeFileName(displayName ?: uri.lastPathSegment.orEmpty())
         if (!isModelFileName(name)) return@withContext InstallResult.NotAModel
 
-        val dir = directory(context)
-        if (size > 0 && dir.usableSpace < size + FREE_SPACE_MARGIN) {
-            return@withContext InstallResult.NoSpace
-        }
+        copyInto(directory(context), name, size, { context.contentResolver.openInputStream(uri) }, onProgress)
+    }
+
+    /** One copy at a time, so that every `.part` file found at the start is a leftover. */
+    private val installing = Mutex()
+
+    /**
+     * Copies the stream [open] gives into [dir] as the model [name]. The models that are there stay
+     * as they are until the whole file has arrived and is known to be a model.
+     */
+    internal suspend fun copyInto(
+        dir: File,
+        name: String,
+        size: Long,
+        open: () -> InputStream?,
+        onProgress: (Long, Long) -> Unit
+    ): InstallResult = installing.withLock {
+        val kind = ModelKind.of(name) ?: return InstallResult.NotAModel
+        // A copy the phone cut off with the app leaves gigabytes behind.
+        dir.listFiles { file -> file.name.endsWith(".part") }?.forEach { it.delete() }
+        if (size > 0 && dir.usableSpace < size + FREE_SPACE_MARGIN) return InstallResult.NoSpace
 
         val target = File(dir, name)
         val partial = File(dir, "$name.part")
         try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
+            val stream = open() ?: return InstallResult.Failed
+            var copied = 0L
+            BufferedInputStream(stream).use { input ->
+                input.mark(HEADER_BYTES)
+                val header = ByteArray(HEADER_BYTES)
+                var got = 0
+                while (got < HEADER_BYTES) got += input.read(header, got, HEADER_BYTES - got).takeIf { it > 0 } ?: break
+                if (!kind.matches(header)) return InstallResult.NotAModel
+                input.reset()
                 partial.outputStream().use { output ->
                     val buffer = ByteArray(1 shl 20)
-                    var copied = 0L
                     var lastReport = 0L
                     while (true) {
                         coroutineContext.ensureActive()
@@ -135,21 +167,22 @@ object ModelStore {
                     }
                     onProgress(copied, size)
                 }
-            } ?: return@withContext InstallResult.Failed
-            if (target.exists()) target.delete()
+            }
+            // A cloud provider may end the stream early without an error.
+            if (copied < size) return InstallResult.Failed
+            if (!partial.renameTo(target)) return InstallResult.Failed
             // Only one speech model is kept.
-            if (ModelKind.of(name) == ModelKind.Whisper) speechModel(context)?.file?.delete()
-            if (!partial.renameTo(target)) return@withContext InstallResult.Failed
+            if (kind == ModelKind.Whisper) {
+                dir.listFiles { file -> ModelKind.of(file.name) == kind && file != target }?.forEach { it.delete() }
+            }
             InstallResult.Success(InstalledModel(target))
         } catch (e: IOException) {
-            partial.delete()
             InstallResult.Failed
         } catch (e: SecurityException) {
-            partial.delete()
             InstallResult.Failed
         } finally {
-            // Also covers cancellation, which leaves a half-written file behind.
-            if (partial.exists()) partial.delete()
+            // Gone when it became the model; otherwise (also when cancelled) a half-written file.
+            partial.delete()
         }
     }
 }

@@ -39,6 +39,8 @@
     <string name="reload">إعادة التحميل</string>
 
     <string name="password_prompt_hint">كلمة المرور</string>
+    <string name="password_show">إظهار كلمة المرور</string>
+    <string name="password_hide">إخفاء كلمة المرور</string>
     <string name="password_prompt_description">أدخل كلمة المرور لفك تشفير ملف PDF هذا</string>
     <string name="invalid_password">كلمة المرور غير صحيحة</string>
     <string name="open">فتح</string>
@@ -70,12 +72,23 @@
     <string name="reading_mode_paper">ورق</string>
     <string name="reading_mode_warm">ورق دافئ (ليلي)</string>
     <string name="reading_mode_original">الأصلي (أبيض)</string>
+    <string name="paper_texture">ملمس الورق</string>
+    <string name="paper_texture_smooth">أملس</string>
+    <string name="paper_texture_normal">عادي</string>
+    <string name="paper_texture_strong">بارز</string>
+    <string name="follow_light">الصفحة تتبع ضوء الغرفة</string>
+    <string name="follow_light_summary">يخفت سطوع الصفحة ويزيد مع الضوء حولك، مثل ورقة على مكتبك</string>
+    <string name="light_shift">سطوع الصفحة</string>
+    <string name="light_shift_darker">أعتم</string>
+    <string name="light_shift_lighter">أسطع</string>
+    <string name="text_size_small">النص في هذه الصفحة صغير</string>
+    <string name="text_size_comfortable">حجم النص في هذه الصفحة مناسب</string>
+    <string name="text_size_enlarge">تكبير النص</string>
 
     <string name="library_title">ملفاتي</string>
     <string name="library_search_hint">ابحث في الأسماء ونصوص الملفات</string>
     <string name="library_file_unavailable">هذا الملف لم يعد متاحاً. افتحه من جديد من مكان حفظه.</string>
     <string name="library_clear_search">مسح البحث</string>
-    <string name="library_refresh">تحديث</string>
     <string name="library_sort_recent">الأحدث</string>
     <string name="library_sort_name">الاسم</string>
     <string name="library_sort_size">الحجم</string>
@@ -96,8 +109,6 @@
 
     <string name="ai_title">المساعد الذكي</string>
     <string name="ai_button_description">المساعد الذكي</string>
-    <string name="ai_section_model">النموذج</string>
-    <string name="ai_no_model">لا يوجد نموذج مثبّت بعد. ثبّت ملف نموذج بصيغة .litertlm (مثل Gemma 3n أو Qwen) من تخزين جوالك.</string>
     <string name="ai_install_model">تثبيت نموذج من التخزين</string>
     <string name="ai_install_another">تثبيت نموذج آخر</string>
     <string name="ai_installing">جارٍ تثبيت النموذج… %1$d%%</string>
@@ -124,7 +135,7 @@
     <string name="ai_sleep_hint">يخرج النموذج من الذاكرة بعد دقيقة هدوء ويستيقظ عند سؤالك، فلا يعمل إلا وقت الإجابة. الاستيقاظ يأخذ بضع ثوانٍ.</string>
     <string name="ai_context">طول السياق</string>
     <string name="ai_context_hint">كم نصاً يقرأ النموذج دفعة واحدة. الطويل يتسع لمحاضرة كاملة لكنه يأخذ ذاكرة ووقتاً أكثر، ويصغر وحده إن ضاقت الذاكرة.</string>
-    <string name="ai_context_reduced">سمحت الذاكرة بـ %1$s لهذا النموذج.</string>
+    <string name="ai_context_reduced">يعمل هذا النموذج بسياق %1$s.</string>
     <string name="ai_model_not_loaded">غير محمّل</string>
     <string name="ai_model_error">تعذّر تحميل النموذج: %1$s</string>
     <string name="ai_llama_unavailable">‏llama.cpp غير متاح على هذا الجهاز</string>
@@ -136,9 +147,7 @@
     <string name="ai_tool_quiz">اختبار وبطاقات</string>
     <string name="ai_tool_visual">شرح الصور والجداول</string>
     <string name="ai_tool_ocr">استخراج النص من الصور</string>
-    <string name="ai_tool_read">قراءة الصفحة بصوت عالٍ</string>
     <string name="ai_tool_stop_reading">إيقاف القراءة</string>
-    <string name="ai_tool_review">مراجعة البطاقات (%1$d مستحقة)</string>
     <string name="ai_task_answer">الإجابة</string>
     <string name="ai_ask_hint">اكتب سؤالك…</string>
     <string name="ai_ask_send">إرسال</string>
@@ -169,8 +178,6 @@
     <string name="ai_lang_toggle_ar">ع</string>
     <string name="ai_lang_toggle_en">EN</string>
     <string name="ai_lang_toggle_desc">لغة الإملاء</string>
-    <string name="ai_lang_ar">الإملاء: العربية</string>
-    <string name="ai_lang_en">الإملاء: الإنجليزية</string>
     <string name="ai_action_explain">شرح</string>
     <string name="ai_action_simplify">بسّط</string>
     <string name="ai_action_translate">ترجم</string>
@@ -240,6 +247,12 @@
     <string name="ink_undo">تراجع</string>
     <string name="ink_clear_page">مسح الصفحة</string>
     <string name="ink_done">تم</string>
+    <string name="color_black">أسود</string>
+    <string name="color_blue">أزرق</string>
+    <string name="color_red">أحمر</string>
+    <string name="color_green">أخضر</string>
+    <string name="color_yellow">أصفر</string>
+    <string name="color_pink">وردي</string>
     <string name="listen_title">استماع</string>
     <string name="listen_start">استمع إلى المحاضرة</string>
     <string name="listen_stop">إيقاف الاستماع</string>
@@ -304,6 +317,12 @@
     </plurals>
     <string name="ai_voice_model">الصوت: %1$s</string>
     <string name="ai_voice_preview">استمع إلى الصوت</string>
+    <string name="voice_choose">اختر الصوت</string>
+    <string name="voice_natural_woman">طبيعي، صوت امرأة</string>
+    <string name="voice_natural_man">طبيعي، صوت رجل</string>
+    <string name="voice_phone">صوت الهاتف: %1$s</string>
+    <string name="voice_replaced">لا يوجد في %1$s صوت لهذه اللغة. نزّله من إعدادات تحويل النص إلى كلام في الهاتف، والصوت الطبيعي يقرأ الآن بدلًا منه.</string>
+    <string name="voice_unavailable">تعذّرت قراءة هذا النص بأي صوت</string>
     <string name="ai_auto_tashkeel">تشكيل تلقائي قبل القراءة</string>
     <string name="ai_auto_tashkeel_hint">يضيف نموذج اللغة الحركات ليُحسن الصوت نطق العربية. قد تتأخر الجملة الأولى بضع ثوانٍ.</string>
     <string name="ai_auto_tashkeel_needs_model">حمّل نموذج لغة لتفعيله، وإلى ذلك يُقرأ النص كما هو.</string>
@@ -376,6 +395,19 @@
     <string name="occlusion_save">احفظ البطاقات (%1$d)</string>
     <string name="occlusion_saved">أُضيفت بطاقات الصورة</string>
     <string name="occlusion_question">%1$s، صفحة %2$d: ما المخفي؟</string>
-    <string name="ai_phone_voice">استخدم صوت الهاتف</string>
-    <string name="ai_phone_voice_hint">مثل صوت سامسونج، حسب ما تختاره في إعدادات تحويل النص إلى كلام</string>
+    <string name="liquid_glass">الزجاج السائل</string>
+    <string name="action_back">رجوع</string>
+    <string name="page_of">صفحة %1$d من %2$d</string>
+    <string name="page_of_short">%1$d من %2$d</string>
+    <string name="library_search_short">ابحث في الملفات</string>
+    <string name="reader_show_bar">أظهر الشريط</string>
+    <string name="lens_open">عدسة الترجمة</string>
+    <string name="lens_close">أغلق العدسة</string>
+    <string name="lens_hint">حرّك العدسة بإصبعك</string>
+    <string name="lens_empty">لا يوجد نص تحت العدسة</string>
+    <string name="lens_up">حرّك العدسة إلى أعلى</string>
+    <string name="lens_down">حرّك العدسة إلى أسفل</string>
+    <string name="ai_open_all">افتح المساعد الكامل</string>
+    <string name="ai_note_reading">أقرأ الصفحة…</string>
+    <string name="ai_note_done">تم</string>
 </resources>
