@@ -267,6 +267,7 @@ class PdfViewModel(
     fun identifyDocument(startPage: Int? = null) {
         val current = uri.value
         val generation = ++identifyGeneration
+        _identifying.value = true
         // The provider can be slow (cloud storage), so it is asked off the main thread. The page
         // the viewer asks for waits for this (see [awaitIdentified]).
         identifyJob = viewModelScope.launch {
@@ -286,10 +287,18 @@ class PdfViewModel(
             if (generation != identifyGeneration) return@launch
             docInfo = info
             notes.open(info)
+            _identifying.value = false
             pagesTextCache = null
             if (resume != null && resume > 1) setPage(resume)
         }
     }
+
+    /**
+     * True until the document is identified. Its notes are not open before that, so the pen waits:
+     * what it wrote could not be saved.
+     */
+    private val _identifying = MutableStateFlow(false)
+    val identifying: StateFlow<Boolean> = _identifying.asStateFlow()
 
     @Volatile private var identifyGeneration = 0
     @Volatile private var identifyJob: Job? = null

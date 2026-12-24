@@ -320,6 +320,9 @@ fun PdfViewerScreen(
     var reviewInAi by remember { mutableStateOf(false) }
     val docNotes by viewModel.notes.notes.collectAsStateWithLifecycle()
     val ink by viewModel.ink.collectAsStateWithLifecycle()
+    val identifying by viewModel.identifying.collectAsStateWithLifecycle()
+    // Nothing can be written until the notes it belongs to are open.
+    val writing = ink.enabled && !identifying
     val listen by ListenPlayer.state.collectAsStateWithLifecycle()
     var editingHighlight by remember { mutableStateOf<Highlight?>(null) }
     var showNotes by rememberSaveable { mutableStateOf(false) }
@@ -655,10 +658,10 @@ fun PdfViewerScreen(
         onPauseOrDispose { }
     }
 
-    LaunchedEffect(ink, webView, documentLoaded) {
+    LaunchedEffect(ink, writing, webView, documentLoaded) {
         if (documentLoaded) {
             webView?.evaluateJavascript(
-                "setInkMode({enabled: ${ink.enabled}, tool: '${ink.tool}', color: '${ink.color}'})", null
+                "setInkMode({enabled: $writing, tool: '${ink.tool}', color: '${ink.color}'})", null
             )
         }
     }
@@ -887,7 +890,7 @@ fun PdfViewerScreen(
                     onDone = { viewModel.setInk(ink.copy(enabled = false)) }
                 )
             },
-            showInkBar = ink.enabled && documentLoaded
+            showInkBar = writing && documentLoaded
         )
 
         GlassSnackbarHost(
