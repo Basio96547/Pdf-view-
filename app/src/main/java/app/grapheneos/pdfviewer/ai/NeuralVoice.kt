@@ -237,6 +237,15 @@ internal class NativeSlot<T : Any>(private val free: (T) -> Unit) {
 }
 
 /**
+ * Hands each piece of sound to [onSamples], which says whether to go on. The native code looks up
+ * `invoke(float[]): Integer` by name and crashes the app when it is missing, as it is from a lambda:
+ * so this has to stay a class (see proguard-rules.pro).
+ */
+internal class SamplesCallback(private val onSamples: (FloatArray) -> Boolean) : Function1<FloatArray, Int> {
+    override fun invoke(samples: FloatArray): Int = if (onSamples(samples)) 1 else 0
+}
+
+/**
  * A neural voice to read with: the natural voice of the app ([installed] is null) with one of its
  * speakers, or the voice the user installed.
  */
@@ -389,11 +398,11 @@ object NeuralVoice {
                 if (item.generation != generation) return@use
                 rate = engine.sampleRate()
                 try {
-                    generate(engine, item, text) { samples ->
+                    generate(engine, item, text, SamplesCallback { samples ->
                         // The voice may use its buffer again, so the player gets a copy.
                         if (item.generation == generation) sounds.put(Sound(item, samples.copyOf(), rate))
-                        if (item.generation == generation) 1 else 0
-                    }
+                        item.generation == generation
+                    })
                 } catch (e: Exception) {
                     Log.w(TAG, "A sentence could not be said", e)
                 }
@@ -402,7 +411,7 @@ object NeuralVoice {
         }
     }
 
-    private fun generate(engine: OfflineTts, item: Item, text: String, onSamples: (FloatArray) -> Int) {
+    private fun generate(engine: OfflineTts, item: Item, text: String, onSamples: SamplesCallback) {
         if (item.reader.installed != null) {
             engine.generateWithCallback(text, 0, item.speed, onSamples)
             return

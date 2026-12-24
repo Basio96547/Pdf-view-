@@ -16,6 +16,7 @@
 
 # sherpa-onnx: the native code reads the config fields and calls back by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class app.grapheneos.pdfviewer.ai.SamplesCallback { *; }
 # commons-compress: formats the app does not use refer to optional libraries.
 -dontwarn org.apache.commons.compress.**
 -dontwarn org.tukaani.xz.**

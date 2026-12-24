@@ -52,6 +52,12 @@ class SpeechLogicTest {
     }
 
     @Test
+    fun theNativeVoiceFindsItsCallback() {
+        val invoke = SamplesCallback { true }.javaClass.getMethod("invoke", FloatArray::class.java)
+        assertEquals(Int::class.javaObjectType, invoke.returnType)
+    }
+
+    @Test
     fun longTextIsCutBetweenWords() {
         // Slides often have no full stop at all.
         val word = "الالتهابات"
