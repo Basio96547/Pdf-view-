@@ -89,7 +89,6 @@
     <string name="library_search_hint">ابحث في الأسماء ونصوص الملفات</string>
     <string name="library_file_unavailable">هذا الملف لم يعد متاحاً. افتحه من جديد من مكان حفظه.</string>
     <string name="library_clear_search">مسح البحث</string>
-    <string name="library_refresh">تحديث</string>
     <string name="library_sort_recent">الأحدث</string>
     <string name="library_sort_name">الاسم</string>
     <string name="library_sort_size">الحجم</string>
@@ -110,8 +109,6 @@
 
     <string name="ai_title">المساعد الذكي</string>
     <string name="ai_button_description">المساعد الذكي</string>
-    <string name="ai_section_model">النموذج</string>
-    <string name="ai_no_model">لا يوجد نموذج مثبّت بعد. ثبّت ملف نموذج بصيغة .litertlm (مثل Gemma 3n أو Qwen) من تخزين جوالك.</string>
     <string name="ai_install_model">تثبيت نموذج من التخزين</string>
     <string name="ai_install_another">تثبيت نموذج آخر</string>
     <string name="ai_installing">جارٍ تثبيت النموذج… %1$d%%</string>
@@ -150,9 +147,7 @@
     <string name="ai_tool_quiz">اختبار وبطاقات</string>
     <string name="ai_tool_visual">شرح الصور والجداول</string>
     <string name="ai_tool_ocr">استخراج النص من الصور</string>
-    <string name="ai_tool_read">قراءة الصفحة بصوت عالٍ</string>
     <string name="ai_tool_stop_reading">إيقاف القراءة</string>
-    <string name="ai_tool_review">مراجعة البطاقات (%1$d مستحقة)</string>
     <string name="ai_task_answer">الإجابة</string>
     <string name="ai_ask_hint">اكتب سؤالك…</string>
     <string name="ai_ask_send">إرسال</string>
@@ -183,8 +178,6 @@
     <string name="ai_lang_toggle_ar">ع</string>
     <string name="ai_lang_toggle_en">EN</string>
     <string name="ai_lang_toggle_desc">لغة الإملاء</string>
-    <string name="ai_lang_ar">الإملاء: العربية</string>
-    <string name="ai_lang_en">الإملاء: الإنجليزية</string>
     <string name="ai_action_explain">شرح</string>
     <string name="ai_action_simplify">بسّط</string>
     <string name="ai_action_translate">ترجم</string>

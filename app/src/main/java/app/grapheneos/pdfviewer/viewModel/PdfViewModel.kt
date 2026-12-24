@@ -117,15 +117,6 @@ class PdfViewModel(
         _pageIndicator.value++
     }
 
-    enum class PasswordStatus {
-        MissingPassword,
-        InvalidPassword,
-        Validated
-    }
-
-    private val _passwordStatus = MutableStateFlow(PasswordStatus.MissingPassword)
-    val passwordStatus: StateFlow<PasswordStatus> = _passwordStatus.asStateFlow()
-
     private val _showPasswordDialog = MutableStateFlow(false)
     val showPasswordDialog: StateFlow<Boolean> = _showPasswordDialog.asStateFlow()
 
@@ -147,7 +138,6 @@ class PdfViewModel(
     fun requestPasswordPrompt() {
         passwordAsked = true
         _showPasswordDialog.value = true
-        _passwordStatus.value = PasswordStatus.MissingPassword
     }
 
     fun dismissPasswordPrompt() {
@@ -155,13 +145,11 @@ class PdfViewModel(
     }
 
     fun invalidPassword() {
-        _passwordStatus.value = PasswordStatus.InvalidPassword
         _invalidPasswordEvent.trySend(Unit)
     }
 
     fun validated() {
         passwordAsked = false
-        _passwordStatus.value = PasswordStatus.Validated
         dismissPasswordPrompt()
     }
 

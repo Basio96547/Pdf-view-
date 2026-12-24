@@ -194,23 +194,6 @@ class SearchIndex private constructor(context: Context) :
         return if (texts.all { it.isEmpty() }) emptyList() else texts
     }
 
-    /** Pages of one document that contain [query], in page order. */
-    fun searchDocument(key: String, query: String): List<PageHit> {
-        val terms = TextNormalizer.queryTerms(query)
-        if (terms.isEmpty()) return emptyList()
-        val match = terms.joinToString(" ") { "$it*" }
-        return readableDatabase.rawQuery(
-            "SELECT page, raw FROM pages WHERE key = ? AND body MATCH ?", arrayOf(key, match)
-        ).use { cursor ->
-            buildList {
-                while (cursor.moveToNext()) {
-                    val (snippet, ranges) = TextNormalizer.snippet(cursor.getString(1), terms)
-                    add(PageHit(cursor.getInt(0), snippet, ranges))
-                }
-            }
-        }.sortedBy { it.page }
-    }
-
     companion object {
         private const val VERSION = 3
 

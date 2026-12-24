@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -35,11 +34,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,8 +83,7 @@ import androidx.compose.ui.window.DialogWindowProvider
  * the finger. From Android 13 a surface is a pane of the shared glass shader (GlassShader.kt): a
  * tint of its own and a rim that catches the light. Before, and with the «Liquid glass» switch off,
  * it is a translucent fill with a sheen and a lit rim. Bars that float over scrolling content are
- * drops ([LiquidGlassLayer]) or a [glassChrome]; dialogs blur the screen behind them
- * ([GlassAlertDialog]).
+ * drops ([LiquidGlassLayer]); dialogs blur the screen behind them ([GlassAlertDialog]).
  *
  * There is no accent colour: icons and controls use the text colour ([GlassStyle.ink]).
  */
@@ -103,9 +99,6 @@ data class GlassStyle(
     val ink: Color,
     /** Highlight across the top of a surface, where light would catch curved glass. */
     val sheen: Color,
-    /** Fill of bars that blur the content behind them, and the fill used without blur support. */
-    val chromeBlurred: Color,
-    val chromeSolid: Color,
     val dark: Boolean
 ) {
     /** Kept for existing callers: the accent of the glass UI is its ink. */
@@ -129,8 +122,6 @@ internal val DarkGlass = GlassStyle(
     selectedFill = Color.White.copy(alpha = 0.24f),
     ink = InkDark,
     sheen = Color.White.copy(alpha = 0.10f),
-    chromeBlurred = Color(0xFF1C1C1E).copy(alpha = 0.42f),
-    chromeSolid = Color(0xFF1C1C1E).copy(alpha = 0.9f),
     dark = true
 )
 
@@ -143,8 +134,6 @@ internal val LightGlass = GlassStyle(
     selectedFill = Color.White.copy(alpha = 0.95f),
     ink = InkLight,
     sheen = Color.White.copy(alpha = 0.55f),
-    chromeBlurred = Color.White.copy(alpha = 0.38f),
-    chromeSolid = Color(0xFFFBF8F1).copy(alpha = 0.92f),
     dark = false
 )
 
@@ -228,22 +217,6 @@ fun rememberGlassGlow(writing: Boolean): GlassGlow {
     val glow = remember { GlassGlow() }
     LaunchedEffect(writing) { if (writing || glow.strength > 0f) glow.run(writing) }
     return glow
-}
-
-/**
- * Glass for bars that float over scrolling content: blurs [backdrop] behind it where the phone
- * supports it, otherwise a dense fill keeps the content below from showing through.
- */
-@Composable
-fun Modifier.glassChrome(backdrop: Backdrop?, shape: Shape, elevation: Dp = 12.dp): Modifier {
-    val style = glassStyle()
-    val blurred = backdrop != null && backdropBlurSupported
-    return this
-        .shadow(elevation, shape, ambientColor = style.shadow, spotColor = style.shadow)
-        .backdropBlur(backdrop, shape)
-        .clip(shape)
-        .then(if (blurred) Modifier else Modifier.background(style.chromeSolid))
-        .glassFinish(if (blurred) style.copy(fillTop = style.chromeBlurred, fillBottom = style.chromeBlurred) else style, shape)
 }
 
 /**
@@ -464,25 +437,6 @@ fun <T> GlassSegmented(
                 }
             }
         }
-    }
-}
-
-/** A row of content laid out on a glass capsule (used for bars). */
-@Composable
-fun GlassBar(
-    modifier: Modifier = Modifier,
-    content: @Composable RowScope.() -> Unit
-) {
-    val style = glassStyle()
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = modifier
-                .fillMaxWidth()
-                .glass(style, RoundedCornerShape(50), elevation = 10.dp)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            content = content
-        )
     }
 }
 

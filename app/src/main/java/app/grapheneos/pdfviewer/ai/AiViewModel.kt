@@ -574,8 +574,6 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
 
     // region dictation
 
-    val sttAvailable: Boolean get() = stt.isAvailable
-
     fun startDictation(languageTag: String) {
         val speech = _speechModel.value
         if (speech != null && speech.file.exists()) {

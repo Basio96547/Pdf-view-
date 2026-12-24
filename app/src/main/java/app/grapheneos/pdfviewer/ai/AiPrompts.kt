@@ -164,11 +164,6 @@ object AiPrompts {
             "explain each one: what it shows, the key values or relationships, and why it matters. " +
             "${styleRules(language)}"
 
-    fun extractText(): String =
-        "Read all the text that appears inside the images, charts, diagrams and tables on this " +
-            "page, and also any other text you can see. Output only the text, one item per line, " +
-            "exactly as written, without commentary."
-
     /** Removes the reasoning block some models (for example Qwen3) put before the answer. */
     fun cleanAnswer(raw: String): String =
         raw.replace(Regex("(?s)<think>.*?(</think>|$)"), "").trim()

@@ -64,8 +64,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     fun fileForKey(key: String): PdfFile? = allFiles.value.firstOrNull { DocKey.of(it.name, it.sizeBytes) == key }
 
-    fun progressOf(file: PdfFile): Progress? = _progress.value[DocKey.of(file.name, file.sizeBytes)]
-
     fun reloadProgress() {
         viewModelScope.launch {
             _progress.value = withContext(Dispatchers.IO) { ReadingProgress.all(getApplication()) }
