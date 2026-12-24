@@ -19,6 +19,10 @@ import java.util.concurrent.TimeUnit
 
 object PdfViewerTestUtils {
 
+    /** JavaScript for the element of the page on screen; every page has its own canvas and text layer. */
+    private const val PAGE = "document.querySelector('.page[data-page=\"' + channel.getPage() + '\"]')"
+    private const val TEXT = "$PAGE.querySelector('.textLayer')"
+
     private lateinit var composeRule: ComposeTestRule
 
     fun init(rule: ComposeTestRule) {
@@ -124,10 +128,9 @@ object PdfViewerTestUtils {
         ) {
             try {
                 val result = evaluateJs(scenario,
-                    "parseInt(document.getElementById('content').style.width) > 0 " +
-                            "&& parseInt(document.getElementById('content').style.height) > 0 " +
-                            "&& parseFloat(document.getElementById('container').style.getPropertyValue('--scale-factor')) > 0 " +
-                            "&& !document.getElementById('text').hidden"
+                    "parseInt($PAGE.style.width) > 0 && parseInt($PAGE.style.height) > 0 " +
+                            "&& parseFloat(document.getElementById('pages').style.getPropertyValue('--scale-factor')) > 0 " +
+                            "&& $PAGE.querySelector('canvas') !== null && $TEXT !== null"
                 )
                 Log.d("WAIT", "  canvas check result=$result, elapsed=${System.currentTimeMillis() - start}ms")
                 result == "true"
@@ -153,7 +156,7 @@ object PdfViewerTestUtils {
             ) {
                 try {
                     val result = evaluateJs(scenario,
-                        "document.getElementById('text').textContent"
+                        "$TEXT.textContent"
                     )
                     Log.d("WAIT", "  text layer result=${result.take(80)}, elapsed=${System.currentTimeMillis() - start}ms")
                     result.contains(expected)
@@ -165,7 +168,7 @@ object PdfViewerTestUtils {
             Log.d("WAIT", "assertTextLayerContent: done in ${System.currentTimeMillis() - start}ms")
         } catch (_: AssertionError) {
             val actual = try {
-                evaluateJs(scenario, "document.getElementById('text').textContent")
+                evaluateJs(scenario, "$TEXT.textContent")
             } catch (e: Throwable) {
                 "JS evaluation failed: ${e.message}"
             }
@@ -251,8 +254,8 @@ object PdfViewerTestUtils {
                         "within ${timeout}ms"
             }
         ) {
-            val w = evaluateJs(scenario, "document.getElementById('content').width").toIntOrNull()
-            val h = evaluateJs(scenario, "document.getElementById('content').height").toIntOrNull()
+            val w = evaluateJs(scenario, "$PAGE.querySelector('canvas').width").toIntOrNull()
+            val h = evaluateJs(scenario, "$PAGE.querySelector('canvas').height").toIntOrNull()
             w != null && h != null && (w != previousWidth || h != previousHeight)
         }
     }
@@ -272,11 +275,11 @@ object PdfViewerTestUtils {
         ) {
             val w = evaluateJs(
                 scenario,
-                "parseInt(document.getElementById('content').style.width) || 0"
+                "parseInt($PAGE.style.width) || 0"
             ).toIntOrNull()
             val h = evaluateJs(
                 scenario,
-                "parseInt(document.getElementById('content').style.height) || 0"
+                "parseInt($PAGE.style.height) || 0"
             ).toIntOrNull()
             w != null && h != null && (w != previousWidth || h != previousHeight)
         }
@@ -366,7 +369,7 @@ object PdfViewerTestUtils {
             scenario, """
         (function() {
                 var range = document.createRange();
-                range.selectNodeContents(document.getElementById('text'));
+                range.selectNodeContents($TEXT);
                 var sel = window.getSelection();
                 sel.removeAllRanges();
                 sel.addRange(range);
