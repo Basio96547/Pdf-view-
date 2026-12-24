@@ -151,7 +151,10 @@ function ensureCropBox(page) {
 
 /** Zoom that fits the page to the screen width, within the allowed range. */
 function getDefaultZoomRatio(page) {
-    const unit = unitOf(page);
+    return fitWidth(unitOf(page));
+}
+
+function fitWidth(unit) {
     const inset = insets();
     const width = Math.max(1, document.documentElement.clientWidth - inset.left - inset.right);
     return Math.max(Math.min(width / unit.width, channel.getMaxZoomRatio()), channel.getMinZoomRatio());
@@ -613,6 +616,11 @@ globalThis.onRenderPage = function (zoom) {
         }
         invalidateAll();
         changed = true;
+        const unit = slots[currentPage - 1].unit;
+        if (!userZoomed && unit !== null) {
+            // A turned page has another width: fit it to the screen again.
+            channel.setZoomRatio(fitWidth(unit));
+        }
     }
     const newZoom = channel.getZoomRatio();
     if (newZoom > 0 && newZoom !== zoomRatio) {
