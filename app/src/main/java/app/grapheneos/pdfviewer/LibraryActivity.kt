@@ -29,8 +29,10 @@ import android.widget.Toast
 import app.grapheneos.pdfviewer.library.LibraryMenuItem
 import app.grapheneos.pdfviewer.library.ReminderDialog
 import app.grapheneos.pdfviewer.study.ReviewReminder
-import app.grapheneos.pdfviewer.study.ReviewWidget
 import app.grapheneos.pdfviewer.study.StudyBackup
+import app.grapheneos.pdfviewer.ui.FilePortal
+import app.grapheneos.pdfviewer.ui.GlassTouch
+import app.grapheneos.pdfviewer.ui.LiquidGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -95,6 +97,7 @@ class LibraryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        LiquidGlass.load(this)
         hasAccess = PdfScanner.hasStorageAccess(this)
         if (savedInstanceState == null) handleReviewIntent(intent)
 
@@ -104,13 +107,13 @@ class LibraryActivity : ComponentActivity() {
                     viewModel = viewModel,
                     hasAccess = hasAccess,
                     onRequestAccess = ::requestAccess,
-                    onOpenFile = { openPdf(it.uri) },
+                    onOpenFile = { openPdf(it.uri, portal = true) },
                     onPickFile = { pickDocument.launch(arrayOf(PDF_MIME)) },
                     onOpenAi = {
                         aiStartsReviewing = false
                         showAi = true
                     },
-                    onOpenAtPage = { uri, page -> openPdf(uri, page) },
+                    onOpenAtPage = { uri, page -> openPdf(uri, page, portal = true) },
                     menuItems = listOf(
                         LibraryMenuItem(getString(R.string.menu_review), Icons.Outlined.Style) { openReview() },
                         LibraryMenuItem(getString(R.string.subjects_title), Icons.Outlined.School) { showSubjects = true },
@@ -168,8 +171,19 @@ class LibraryActivity : ComponentActivity() {
         return super.dispatchTouchEvent(event)
     }
 
+    override fun onPause() {
+        super.onPause()
+        FilePortal.leaving(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) FilePortal.forget()
+    }
+
     override fun onDestroy() {
         refreshRate.stop()
+        FilePortal.forget()
         super.onDestroy()
     }
 
@@ -255,7 +269,8 @@ class LibraryActivity : ComponentActivity() {
         }
     }
 
-    private fun openPdf(uri: Uri, page: Int = 0) {
+    /** [portal]: it was touched in the list, where the page grows out of it and goes back to on Back. */
+    private fun openPdf(uri: Uri, page: Int = 0, portal: Boolean = false) {
         val intent = Intent(this, PdfViewer::class.java).apply {
             action = Intent.ACTION_VIEW
             setDataAndType(uri, PDF_MIME)
@@ -264,8 +279,9 @@ class LibraryActivity : ComponentActivity() {
         }
         // A file opened earlier from another app may no longer be readable (its access was only
         // for that time), or may have been deleted.
+        val cover = if (portal) GlassTouch.recent() else null
         try {
-            startActivity(intent)
+            startActivity(intent, cover?.let { FilePortal.open(this, intent, it) })
         } catch (_: SecurityException) {
             toast(getString(R.string.library_file_unavailable))
         } catch (_: android.content.ActivityNotFoundException) {

@@ -1,19 +1,13 @@
 package app.grapheneos.pdfviewer.study
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +24,12 @@ import androidx.compose.ui.unit.dp
 import app.grapheneos.pdfviewer.R
 import app.grapheneos.pdfviewer.search.SearchIndex
 import app.grapheneos.pdfviewer.ui.FullScreenPanel
+import app.grapheneos.pdfviewer.ui.GlassAction
+import app.grapheneos.pdfviewer.ui.GlassCard
+import app.grapheneos.pdfviewer.ui.GlassField
+import app.grapheneos.pdfviewer.ui.GlassLine
+import app.grapheneos.pdfviewer.ui.GlassList
+import app.grapheneos.pdfviewer.ui.GlassMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -64,16 +64,17 @@ fun PlanScreen(
 
     FullScreenPanel(stringResource(R.string.plan_title), onDismiss) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
+            GlassField(
                 value = input,
                 onValueChange = { value -> input = value.filter { it.isDigit() }.take(3) },
-                label = { Text(stringResource(R.string.plan_days_until)) },
+                hint = stringResource(R.string.plan_days_until),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
-            Button(
+            GlassAction(
                 enabled = (input.toIntOrNull() ?: 0) > 0,
+                prominent = true,
                 onClick = {
                     onChange(subject.copy(examDay = today + input.toInt()))
                     input = ""
@@ -82,29 +83,28 @@ fun PlanScreen(
         }
         val left = unread ?: return@FullScreenPanel
         if (daysLeft <= 0) {
-            Text(stringResource(R.string.plan_set_date))
+            GlassMessage(stringResource(R.string.plan_set_date))
             return@FullScreenPanel
         }
         Text(stringResource(R.string.plan_summary, daysLeft, left.sumOf { it.count }))
-        LazyColumn(Modifier.fillMaxSize()) {
+        GlassList {
             items(StudyLogic.plan(left, daysLeft)) { day ->
                 val date = DateUtils.formatDateTime(
                     context,
                     System.currentTimeMillis() + day.day * DateUtils.DAY_IN_MILLIS,
                     DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE
                 )
-                Text(date, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                if (day.isReview) Text(stringResource(R.string.plan_review))
-                for (reading in day.readings) {
-                    Text(
-                        "${reading.name}: " + stringResource(R.string.plan_pages, reading.from, reading.to),
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpen(LecturePage(reading.key, reading.name, reading.from)) }
-                            .padding(vertical = 6.dp)
-                    )
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Column {
+                        Text(date, style = MaterialTheme.typography.titleSmall)
+                        if (day.isReview) Text(stringResource(R.string.plan_review))
+                        for (reading in day.readings) {
+                            GlassLine("${reading.name}: " + stringResource(R.string.plan_pages, reading.from, reading.to)) {
+                                onOpen(LecturePage(reading.key, reading.name, reading.from))
+                            }
+                        }
+                    }
                 }
-                HorizontalDivider()
             }
         }
     }

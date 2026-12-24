@@ -208,6 +208,36 @@ object VoiceStore {
 }
 
 /**
+ * Holds a native object that one thread works with while others may replace it: an object that is
+ * in use is freed when the work ends, not under it.
+ */
+internal class NativeSlot<T : Any>(private val free: (T) -> Unit) {
+    private var current: T? = null
+    private var inUse: T? = null
+
+    /** Puts [value] in place and frees the object that was there, now or when [use] is done with it. */
+    @Synchronized
+    fun set(value: T?) {
+        val old = current
+        current = value
+        if (old != null && old !== inUse) free(old)
+    }
+
+    /** Runs [block] with the object, which stays alive until it returns; nothing when there is none. */
+    fun use(block: (T) -> Unit) {
+        val value = synchronized(this) { current.also { inUse = it } } ?: return
+        try {
+            block(value)
+        } finally {
+            synchronized(this) {
+                inUse = null
+                if (value !== current) free(value)
+            }
+        }
+    }
+}
+
+/**
  * Speaks with the installed neural voice (sherpa-onnx), fully on the phone. Sentences are queued
  * and played one after another; audio is streamed while it is generated, so speech starts quickly.
  * Callbacks come from a background thread.
@@ -230,7 +260,8 @@ object NeuralVoice {
     val listeners = java.util.concurrent.CopyOnWriteArraySet<Listener>()
     private val queue = LinkedBlockingQueue<Item>()
     @Volatile private var generation = 0
-    @Volatile private var tts: OfflineTts? = null
+    private val tts = NativeSlot<OfflineTts> { it.release() }
+    /** Folder of the voice in [tts], null when there is none. */
     @Volatile private var loadedFrom: File? = null
     private var worker: Thread? = null
     private var track: AudioTrack? = null
@@ -243,12 +274,12 @@ object NeuralVoice {
         return if (voice.isArabic == AiPrompts.isArabic(text)) voice else null
     }
 
-    fun isLoaded(voice: InstalledVoice): Boolean = tts != null && loadedFrom == voice.dir
+    fun isLoaded(voice: InstalledVoice): Boolean = loadedFrom == voice.dir
 
     /** Loads the voice (a second or two the first time). False when it cannot be used. */
     fun load(context: Context, voice: InstalledVoice): Boolean = synchronized(lock) {
         appContext = context.applicationContext
-        if (tts != null && loadedFrom == voice.dir) return true
+        if (loadedFrom == voice.dir) return true
         releaseLocked()
         val model = voice.model ?: return false
         val tokens = voice.tokens ?: return false
@@ -267,12 +298,10 @@ object NeuralVoice {
                 ),
                 maxNumSentences = 1
             )
-            tts = OfflineTts(assetManager = null, config = config)
+            tts.set(OfflineTts(assetManager = null, config = config))
             loadedFrom = voice.dir
             true
         } catch (e: Throwable) {
-            tts = null
-            loadedFrom = null
             false
         }
     }
@@ -307,8 +336,7 @@ object NeuralVoice {
 
     private fun releaseLocked() {
         stop()
-        tts?.release()
-        tts = null
+        tts.set(null)
         loadedFrom = null
     }
 
@@ -347,41 +375,43 @@ object NeuralVoice {
         while (true) {
             val item = queue.take()
             if (item.generation != generation) continue
-            val engine = tts ?: continue
             val spoken = try {
                 runBlocking { item.prepared.await() }
             } catch (_: Throwable) {
                 item.text
             }
-            if (item.generation != generation) continue
-            val player = audioTrack(engine.sampleRate())
-            var written = 0L
-            var started = false
-            val startHead = player.playbackHeadPosition.toLong() and 0xFFFFFFFFL
-            try {
-                player.play()
-                engine.generateWithCallback(spoken, 0, item.speed) { samples ->
-                    if (item.generation != generation) return@generateWithCallback 0
-                    if (!started) {
-                        started = true
-                        listeners.forEach { it.onStart(item.id) }
-                    }
-                    player.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
-                    written += samples.size
-                    1
+            tts.use { engine -> if (item.generation == generation) say(engine, item, spoken) }
+        }
+    }
+
+    private fun say(engine: OfflineTts, item: Item, spoken: String) {
+        val player = audioTrack(engine.sampleRate())
+        var written = 0L
+        var started = false
+        val startHead = player.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+        try {
+            player.play()
+            engine.generateWithCallback(spoken, 0, item.speed) { samples ->
+                if (item.generation != generation) return@generateWithCallback 0
+                if (!started) {
+                    started = true
+                    listeners.forEach { it.onStart(item.id) }
                 }
-                // Wait until what was written has been heard, so the next sentence starts on time.
-                while (item.generation == generation) {
-                    val played = (player.playbackHeadPosition.toLong() and 0xFFFFFFFFL) - startHead
-                    if (played >= written) break
-                    Thread.sleep(15)
-                }
-            } catch (_: Throwable) {
+                player.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                written += samples.size
+                1
             }
-            if (item.generation == generation) {
-                if (!started) listeners.forEach { it.onStart(item.id) }
-                listeners.forEach { it.onDone(item.id) }
+            // Wait until what was written has been heard, so the next sentence starts on time.
+            while (item.generation == generation) {
+                val played = (player.playbackHeadPosition.toLong() and 0xFFFFFFFFL) - startHead
+                if (played >= written) break
+                Thread.sleep(15)
             }
+        } catch (_: Throwable) {
+        }
+        if (item.generation == generation) {
+            if (!started) listeners.forEach { it.onStart(item.id) }
+            listeners.forEach { it.onDone(item.id) }
         }
     }
 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The glass of the home screen widget, as DarkGlass and LightGlass in ui/Glass.kt but nearly opaque: a wallpaper cannot be blurred. -->
+<resources>
+    <color name="widget_fill_top">#F5FFFFFF</color>
+    <color name="widget_fill_bottom">#EBF7F3EA</color>
+    <color name="widget_edge">#FFFFFFFF</color>
+    <color name="widget_ink">#1C1C1E</color>
+    <color name="widget_quiet">#5C5C61</color>
+    <color name="widget_button">#121C1C1E</color>
+    <color name="widget_button_edge">#1F1C1C1E</color>
+</resources>

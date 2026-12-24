@@ -50,9 +50,20 @@ npm test
   and sorting by recent / name / size. On Android 11+ it asks for "All files access" so that documents
   can be listed; on older versions it asks for the regular storage permission. Files can still be opened
   with the system file picker without any permission.
-- **Paper reading mode**: page whites are multiplied with a paper tone and a subtle grain texture
-  (`viewer/js/paper.js`). Choose *Paper*, *Warm paper (night)* or *Original (white)* from the viewer menu
-  under *Reading mode*; the choice is remembered.
+- **Paper reading mode** (`viewer/js/paper.js`): white becomes a sheet of book paper and black becomes
+  soft ink (12.6:1), with fibres lit from the top left at one texel per screen pixel, fixed to the page.
+  Choose *Paper*, *Warm paper (night)*, which is darker and warmer (9:1), or *Original (white)* from the
+  viewer menu under *Reading mode*; a new choice soaks into the page once from the menu button (at once
+  when the phone is set to less motion). The texture can be smooth, normal or strong; its relief stays
+  under 2 % RMS. Only the view changes: shared and exported PDFs and the pictures sent to OCR and the
+  assistant keep the original pages.
+- **Page follows the room's light** (`PaperLight.kt`, off by default, only on phones with a light sensor):
+  in the paper modes the screen brightness follows the light sensor, slowly and only for lasting changes,
+  with at most a dim page from 20:00 to 06:00. Android does not tell apps how bright a screen really is,
+  so a usual panel is assumed and a *Darker / Lighter* slider corrects it. Leaving the app or the mode
+  gives the brightness back to the phone. It needs no permission. Not tried on a phone yet.
+- **Text size on this page**: the *Reading mode* dialog says whether the text is small at the current zoom
+  (small letters under 6.4 dp, worked out from the PDF's own text) and offers one button that enlarges it.
 - **On-device AI assistant** (`app/src/main/java/app/grapheneos/pdfviewer/ai`): install a LiteRT-LM model
   (`.litertlm`, for example Gemma 3n) or a GGUF model run with llama.cpp (`.gguf`, for example Qwen3) from
   the phone's storage and use it offline to summarize, explain, simplify or

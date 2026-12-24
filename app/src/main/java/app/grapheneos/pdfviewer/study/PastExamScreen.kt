@@ -7,21 +7,13 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +30,13 @@ import androidx.compose.ui.unit.dp
 import app.grapheneos.pdfviewer.R
 import app.grapheneos.pdfviewer.ocr.OcrEngine
 import app.grapheneos.pdfviewer.ui.FullScreenPanel
+import app.grapheneos.pdfviewer.ui.GlassButton
+import app.grapheneos.pdfviewer.ui.GlassCard
+import app.grapheneos.pdfviewer.ui.GlassField
+import app.grapheneos.pdfviewer.ui.GlassLine
+import app.grapheneos.pdfviewer.ui.GlassList
+import app.grapheneos.pdfviewer.ui.GlassMessage
+import app.grapheneos.pdfviewer.ui.GlassProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -120,36 +119,38 @@ fun PastExamScreen(subject: Subject, onOpen: (LecturePage) -> Unit, onDismiss: (
     }
 
     FullScreenPanel(stringResource(R.string.past_exam_title), onDismiss) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            placeholder = { Text(stringResource(R.string.past_exam_hint)) },
-            modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp)
-        )
+        GlassField(text, { text = it }, stringResource(R.string.past_exam_hint), Modifier.fillMaxWidth().heightIn(max = 200.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = { photos.launch(arrayOf("image/*")) }, enabled = !busy) {
-                Text(stringResource(R.string.past_exam_photo))
-            }
-            Button(onClick = ::analyze, enabled = !busy && text.isNotBlank()) {
-                Text(stringResource(if (busy) R.string.past_exam_working else R.string.past_exam_analyze))
-            }
+            GlassButton(stringResource(R.string.past_exam_photo), { photos.launch(arrayOf("image/*")) }, enabled = !busy)
+            GlassButton(
+                stringResource(if (busy) R.string.past_exam_working else R.string.past_exam_analyze),
+                ::analyze, enabled = !busy && text.isNotBlank(), prominent = true
+            )
         }
-        message?.let { Text(stringResource(it)) }
+        if (busy) GlassProgress()
+        message?.let { GlassMessage(stringResource(it)) }
         val result = analysis ?: return@FullScreenPanel
-        LazyColumn(Modifier.fillMaxSize()) {
+        GlassList {
             if (result.frequent.isNotEmpty()) {
-                item { Text(stringResource(R.string.past_exam_frequent), style = MaterialTheme.typography.titleMedium) }
-                itemsIndexed(result.frequent.take(8)) { _, (page, count) ->
-                    PageLink(page, "× $count", onOpen)
+                item {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Column {
+                            Text(stringResource(R.string.past_exam_frequent), style = MaterialTheme.typography.titleMedium)
+                            for ((page, count) in result.frequent.take(8)) PageLink(page, "× $count", onOpen)
+                        }
+                    }
                 }
             }
             itemsIndexed(result.questions) { i, question ->
-                Column(Modifier.padding(top = 14.dp)) {
-                    Text(question, maxLines = 6, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                    if (result.pages[i].isEmpty()) Text(stringResource(R.string.past_exam_not_found))
-                    result.pages[i].forEach { PageLink(it, "", onOpen) }
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Column {
+                        Text(question, maxLines = 6, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                        if (result.pages[i].isEmpty()) {
+                            Text(stringResource(R.string.past_exam_not_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        result.pages[i].forEach { PageLink(it, "", onOpen) }
+                    }
                 }
-                HorizontalDivider()
             }
         }
     }
@@ -157,9 +158,5 @@ fun PastExamScreen(subject: Subject, onOpen: (LecturePage) -> Unit, onDismiss: (
 
 @Composable
 private fun PageLink(page: LecturePage, extra: String, onOpen: (LecturePage) -> Unit) {
-    Text(
-        "${page.name} · ${stringResource(R.string.page_short, page.page)} $extra",
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().clickable { onOpen(page) }.padding(vertical = 8.dp)
-    )
+    GlassLine("${page.name} · ${stringResource(R.string.page_short, page.page)} $extra") { onOpen(page) }
 }

@@ -38,10 +38,22 @@ class SearchIndex private constructor(context: Context) :
         db.execSQL("CREATE VIRTUAL TABLE pages USING fts4(key, page, body, raw, notindexed=key, notindexed=page, notindexed=raw)")
     }
 
+    /**
+     * Version 2 changed the rules of [TextNormalizer] and the word forms of [indexBody]. The original
+     * text is kept beside the normalized one, so the pages are normalized again in place: on phones
+     * that cannot read a PDF's text in the background, an emptied index would stay empty until each
+     * lecture is opened again.
+     */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS docs")
-        db.execSQL("DROP TABLE IF EXISTS pages")
-        onCreate(db)
+        val rows = db.rawQuery("SELECT docid FROM pages", null).use { cursor ->
+            LongArray(cursor.count) { cursor.moveToNext(); cursor.getLong(0) }
+        }
+        for (row in rows) {
+            val id = arrayOf(row.toString())
+            val raw = db.rawQuery("SELECT raw FROM pages WHERE docid = ?", id)
+                .use { if (it.moveToFirst()) it.getString(0) else null } ?: continue
+            db.update("pages", ContentValues().apply { put("body", indexBody(raw)) }, "docid = ?", id)
+        }
     }
 
     /** Whether [key] is already in the index (with or without text). */
@@ -62,7 +74,8 @@ class SearchIndex private constructor(context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.delete("pages", "key = ?", arrayOf(info.key))
+            // The key is not indexed: this reads the whole table, so only for a document that is there.
+            if (isIndexed(info.key)) db.delete("pages", "key = ?", arrayOf(info.key))
             for ((index, text) in texts.withIndex()) {
                 val trimmed = text.trim()
                 if (trimmed.isEmpty()) continue
@@ -94,10 +107,8 @@ class SearchIndex private constructor(context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
-            for (key in gone) {
-                db.delete("pages", "key = ?", arrayOf(key))
-                db.delete("docs", "key = ?", arrayOf(key))
-            }
+            for (key in gone) db.delete("docs", "key = ?", arrayOf(key))
+            db.execSQL("DELETE FROM pages WHERE key NOT IN (SELECT key FROM docs)")
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -174,7 +185,7 @@ class SearchIndex private constructor(context: Context) :
     }
 
     companion object {
-        private const val VERSION = 1
+        private const val VERSION = 2
 
         @Volatile private var instance: SearchIndex? = null
 
@@ -189,15 +200,9 @@ class SearchIndex private constructor(context: Context) :
             val normalized = TextNormalizer.normalize(text)
             val extra = StringBuilder()
             for (word in normalized.split(' ')) {
-                for (prefix in PREFIXES) {
-                    if (word.length - prefix.length >= 3 && word.startsWith(prefix)) {
-                        extra.append(' ').append(word, prefix.length, word.length)
-                    }
-                }
+                for (bare in TextNormalizer.withoutPrefixes(word)) extra.append(' ').append(bare)
             }
             return normalized + extra
         }
-
-        private val PREFIXES = listOf("وال", "بال", "فال", "كال", "لل", "ال", "و", "ب", "ل", "ف")
     }
 }

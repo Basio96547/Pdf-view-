@@ -4,41 +4,38 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,18 +47,17 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.grapheneos.pdfviewer.R
 import app.grapheneos.pdfviewer.TestTags
-import app.grapheneos.pdfviewer.ui.GlassBackdrop
+import app.grapheneos.pdfviewer.ui.GlassMessage
+import app.grapheneos.pdfviewer.ui.GlassScreen
 import app.grapheneos.pdfviewer.ui.glass
-import app.grapheneos.pdfviewer.ui.glassChrome
 import app.grapheneos.pdfviewer.ui.glassStyle
-import app.grapheneos.pdfviewer.ui.rememberBackdrop
+import app.grapheneos.pdfviewer.ui.pressScale
 import app.grapheneos.pdfviewer.viewModel.PdfViewModel
 import kotlinx.serialization.Serializable
 
 @Serializable
 data class OutlineLevel(val nodeId: Int)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OutlineScreen(
     pdfViewModel: PdfViewModel,
@@ -92,46 +88,12 @@ fun OutlineScreen(
         if (!navController.popBackStack()) onDismiss()
     }
 
-    val backdrop = rememberBackdrop()
-    val density = LocalDensity.current
-    var barHeight by remember { mutableStateOf(0.dp) }
-
-    GlassBackdrop(
-        backdrop = backdrop,
-        overlay = {
-            // The bar is glass over the chapters, which scroll under it blurred.
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(stringResource(R.string.action_outline))
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = stringResource(R.string.action_close)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                modifier = Modifier
-                    .onSizeChanged { barHeight = with(density) { it.height.toDp() } }
-                    .glassChrome(backdrop, BarShape)
-            )
-        }
-    ) {
+    GlassScreen(title = stringResource(R.string.action_outline), subtitle = subtitle, onClose = onDismiss) { top ->
         Box(modifier = Modifier.fillMaxSize()) {
             when (val status = outlineStatus) {
                 is PdfViewModel.OutlineStatus.Loaded -> {
                     if (status.outline.isEmpty()) {
-                        Box(Modifier.fillMaxSize().padding(top = barHeight), contentAlignment = Alignment.Center) {
-                            Text(stringResource(R.string.outline_not_available))
-                        }
+                        Notice(top) { GlassMessage(stringResource(R.string.outline_not_available)) }
                     } else {
                         NavHost(
                             navController = navController,
@@ -159,7 +121,7 @@ fun OutlineScreen(
                                 }
                                 OutlineLevelList(
                                     nodes = items,
-                                    topPadding = barHeight,
+                                    topPadding = top,
                                     onItemClick = { onPageSelected(it.pageNumber) },
                                     onChildrenClick = {
                                         navController.navigate(OutlineLevel(it.id))
@@ -170,21 +132,21 @@ fun OutlineScreen(
                     }
                 }
                 is PdfViewModel.OutlineStatus.NoOutline -> {
-                    Box(Modifier.fillMaxSize().padding(top = barHeight), contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.outline_not_available))
-                    }
+                    Notice(top) { GlassMessage(stringResource(R.string.outline_not_available)) }
                 }
                 else -> {
-                    Box(Modifier.fillMaxSize().padding(top = barHeight), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
+                    Notice(top) { CircularProgressIndicator() }
                 }
             }
         }
     }
 }
 
-private val BarShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+/** The outline has no chapters to show, or is still being read. */
+@Composable
+private fun Notice(top: Dp, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = top), contentAlignment = Alignment.Center) { content() }
+}
 
 @Composable
 private fun OutlineLevelList(
@@ -195,7 +157,7 @@ private fun OutlineLevelList(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 10.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 10.dp, bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(nodes, key = { it.id }) { node ->
@@ -214,12 +176,14 @@ private fun OutlineItem(
     onItemClick: () -> Unit,
     onChildrenClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(glassStyle(), shape, elevation = 8.dp)
-            .clickable(onClick = onItemClick)
+            .pressScale(interaction)
+            .glass(glassStyle(), RoundedCornerShape(22.dp), elevation = 8.dp)
+            .clickable(interaction, indication = null, role = Role.Button, onClick = onItemClick)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(TestTags.OUTLINE_ITEM),
         verticalAlignment = Alignment.CenterVertically

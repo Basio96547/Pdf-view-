@@ -78,8 +78,12 @@ object Fsrs {
     private fun forgetStability(d: Double, s: Double, r: Double): Double =
         max(
             MIN_STABILITY,
-            min(s, w[11] * d.pow(-w[12]) * ((s + 1).pow(w[13]) - 1) * exp((1 - r) * w[14]))
+            min(s / exp(w[17] * w[18]), w[11] * d.pow(-w[12]) * ((s + 1).pow(w[13]) - 1) * exp((1 - r) * w[14]))
         )
+
+    /** A card seen again on the same day (after an "Again"): memory hardly faded, so FSRS-5 has its own formula. */
+    private fun sameDayStability(s: Double, grade: Int): Double =
+        max(MIN_STABILITY, s * exp(w[17] * (grade - 3 + w[18])))
 
     /** Returns [card] updated for a review with [rating] at [now] (epoch millis). */
     fun review(card: Flashcard, rating: Rating, now: Long): Flashcard {
@@ -93,10 +97,10 @@ object Fsrs {
             val elapsedDays = max(0.0, (now - card.lastReview).toDouble() / DAY_MILLIS)
             val r = retrievability(elapsedDays, card.stability)
             newDifficulty = nextDifficulty(card.difficulty, grade)
-            newStability = if (grade == 1) {
-                forgetStability(card.difficulty, card.stability, r)
-            } else {
-                recallStability(card.difficulty, card.stability, r, grade)
+            newStability = when {
+                elapsedDays < 1 -> sameDayStability(card.stability, grade)
+                grade == 1 -> forgetStability(card.difficulty, card.stability, r)
+                else -> recallStability(card.difficulty, card.stability, r, grade)
             }
         }
         val due = if (grade == 1) {

@@ -1,5 +1,7 @@
 package app.grapheneos.pdfviewer.search
 
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlin.math.ln
 
 /** A piece of a lecture given to the model, with the page it came from. */
@@ -24,7 +26,7 @@ object PageRetriever {
         if (total <= budget) {
             return clean.mapIndexedNotNull { i, text -> if (text.isEmpty()) null else Excerpt(i + 1, text) }
         }
-        val scores = score(clean, question)
+        val scores = score(pages, question)
         val ranked = scores.withIndex().filter { it.value > 0.0 }.sortedByDescending { it.value }.map { it.index }
         // Nothing matches (a question in other words than the lecture): fall back to the start.
         val chosen = ranked.ifEmpty { clean.indices.filter { clean[it].isNotEmpty() } }.take(maxPages)
@@ -43,15 +45,60 @@ object PageRetriever {
         return result.sortedBy { it.page }
     }
 
+    /**
+     * The distinct words of a page, how often each appears, and how many words the page has. Each
+     * word is written with its forms without a prefix, a space before each: " والقلب قلب القلب".
+     */
+    private class PageWords(val words: Array<String>, val counts: IntArray, val size: Int) {
+        /** How many words of the page begin with one of the forms of [term]. */
+        fun count(term: Term): Int {
+            var n = 0
+            for (i in words.indices) if (term.forms.any { it in words[i] }) n += counts[i]
+            return n
+        }
+    }
+
+    /**
+     * A word of the question: [bare] is without the article ("القلب" is "قلب"). Every form is looked
+     * for, because the first letters of "كالسيوم" only look like a prefix.
+     */
+    private class Term(word: String) {
+        val bare = stem(word)
+        val forms = (TextNormalizer.withoutPrefixes(word) + word).map { " $it" }
+    }
+
+    /** Words of the pages in use: the next question about them (or the next exam question) does not read them again. */
+    private val cache: MutableMap<String, PageWords> = Collections.synchronizedMap(WeakHashMap())
+
+    private fun wordsOf(page: String): PageWords = cache.getOrPut(page) {
+        val counts = LinkedHashMap<String, Int>()
+        var size = 0
+        for (word in TextNormalizer.normalize(page).split(' ')) {
+            if (word.isEmpty()) continue
+            counts.merge(word, 1, Int::plus)
+            size++
+        }
+        val forms = counts.keys.map { word -> TextNormalizer.withoutPrefixes(word).joinToString("", " $word") { " $it" } }
+        PageWords(forms.toTypedArray(), counts.values.toIntArray(), size)
+    }
+
+    /** The words of [question] that say what it is about: "ما هي أعراض قصور القلب؟" is "اعراض", "قصور", "قلب". */
+    private fun terms(question: String): List<Term> =
+        TextNormalizer.queryTerms(question).filterNot(::isQuestionWord).map(::Term).filter { it.bare.length >= 2 }.distinctBy { it.bare }
+
+    /** Whether [word] (normalized) only builds the question, also after "and" ("وما"). */
+    private fun isQuestionWord(word: String): Boolean =
+        word in QUESTION_WORDS || ((word[0] == 'و' || word[0] == 'ف') && word.substring(1) in QUESTION_WORDS)
+
     /** BM25 score of each page for the words of [question]. */
     internal fun score(pages: List<String>, question: String): DoubleArray {
-        val terms = TextNormalizer.queryTerms(question).map(::stem).filter { it.length >= 2 }.distinct()
-        val docs = pages.map { page -> TextNormalizer.normalize(page).split(' ').filter { it.isNotEmpty() }.map(::stem) }
+        val terms = terms(question)
         val scores = DoubleArray(pages.size)
-        if (terms.isEmpty() || docs.isEmpty()) return scores
+        if (terms.isEmpty() || pages.isEmpty()) return scores
+        val docs = pages.map(::wordsOf)
         val averageLength = docs.sumOf { it.size }.toDouble() / docs.size
         for (term in terms) {
-            val counts = docs.map { words -> words.count { it.startsWith(term) } }
+            val counts = docs.map { it.count(term) }
             val withTerm = counts.count { it > 0 }
             if (withTerm == 0) continue
             val idf = ln(1 + (docs.size - withTerm + 0.5) / (withTerm + 0.5))
@@ -65,20 +112,31 @@ object PageRetriever {
         return scores
     }
 
-    /** Drops a common Arabic prefix so "والقلب", "بالقلب" and "القلب" count as one word. */
+    /** Drops the Arabic article and what is joined before it, so "والقلب", "بالقلب" and "القلب" count as one word. */
     internal fun stem(word: String): String {
-        for (prefix in PREFIXES) {
-            if (word.length - prefix.length >= 3 && word.startsWith(prefix)) return word.substring(prefix.length)
-        }
-        return word
+        val prefix = TextNormalizer.ARTICLES.firstOrNull { word.length - it.length >= 2 && word.startsWith(it) } ?: return word
+        return word.substring(prefix.length)
     }
 
-    private val PREFIXES = listOf("وال", "بال", "فال", "كال", "لل", "ال")
+    /**
+     * Words of a question that are on every page or on none. Without this list "ما هي" also counts
+     * the pages with "ماء" and "is" the ones with "ischemia" (words match their beginning), and the
+     * first page of a lecture ("what you will learn") wins most questions. As [TextNormalizer] writes them.
+     */
+    private val QUESTION_WORDS = (
+        "ما ماذا لماذا لم كيف متي اين هل من اي ايه كم هو هي هم هذا هذه ذلك تلك التي الذي الذين " +
+            "في علي الي عن مع بين عند بعد قبل او ثم ان انه انها كان كانت يكون تكون لا لن قد كل بعض " +
+            "غير حيث اذا لكن حول خلال اثناء بسبب اذكر اشرح عدد وضح عرف علل قارن فسر تكلم " +
+            "a an the is are was were be been do does did what which who whom whose when where why how " +
+            "of in on at to for from by with and or not it its this that these those there their they " +
+            "you your we our me my can could should would will may might must have has had if than then " +
+            "as about into after before during between explain describe list define"
+        ).split(' ').toHashSet()
 
     /** The part of [text] of at most [size] characters with the most question words. */
     internal fun window(text: String, question: String, size: Int): String {
         if (text.length <= size) return text
-        val terms = TextNormalizer.queryTerms(question).map(::stem)
+        val terms = terms(question)
         val lower = TextNormalizer.normalize(text)
         // Normalizing can shorten the text a little; positions are close enough to place a window.
         val ratio = text.length.toDouble() / lower.length.coerceAtLeast(1)
@@ -87,8 +145,8 @@ object PageRetriever {
         val step = (size / 4).coerceAtLeast(50)
         var start = 0
         while (start < lower.length) {
-            val piece = lower.substring(start, minOf(lower.length, start + (size / ratio).toInt()))
-            val hits = terms.sumOf { term -> piece.windowed(term.length, 1).count { it == term } }
+            val end = minOf(lower.length, start + (size / ratio).toInt())
+            val hits = terms.sumOf { term -> count(lower, term.bare, start, end) }
             if (hits > bestHits) {
                 bestHits = hits
                 best = start
@@ -102,6 +160,17 @@ object PageRetriever {
         while (from > 0 && !text[from - 1].isWhitespace() && from > to - size - 40) from--
         while (to < text.length && !text[to].isWhitespace() && to < from + size + 40) to++
         return text.substring(from, to).trim()
+    }
+
+    /** How often [term] appears in [text] between [start] and [end]. */
+    private fun count(text: String, term: String, start: Int, end: Int): Int {
+        var n = 0
+        var at = text.indexOf(term, start)
+        while (at >= 0 && at + term.length <= end) {
+            n++
+            at = text.indexOf(term, at + 1)
+        }
+        return n
     }
 
     /** Pages the answer cites as [صفحة 4], [ص 4، 7], [p. 4] or [page 4-5], in order, without repeats. */

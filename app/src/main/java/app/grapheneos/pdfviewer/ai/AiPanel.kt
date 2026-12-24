@@ -1,7 +1,9 @@
 package app.grapheneos.pdfviewer.ai
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.ui.semantics.Role
 import app.grapheneos.pdfviewer.study.AnswerStore
 import android.Manifest
 import android.content.ClipData
@@ -13,7 +15,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -26,7 +27,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,7 +45,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,7 +52,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
@@ -76,13 +74,9 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,7 +90,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -107,22 +100,26 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.grapheneos.pdfviewer.R
-import app.grapheneos.pdfviewer.ui.Backdrop
-import app.grapheneos.pdfviewer.ui.GlassBackdrop
+import app.grapheneos.pdfviewer.ui.DropExit
 import app.grapheneos.pdfviewer.ui.GlassButton
 import app.grapheneos.pdfviewer.ui.GlassCard
-import app.grapheneos.pdfviewer.ui.GlassIconButton
+import app.grapheneos.pdfviewer.ui.GlassDialog
+import app.grapheneos.pdfviewer.ui.GlassDrop
+import app.grapheneos.pdfviewer.ui.GlassDrops
+import app.grapheneos.pdfviewer.ui.GlassMessage
+import app.grapheneos.pdfviewer.ui.GlassProgress
+import app.grapheneos.pdfviewer.ui.GlassScreen
 import app.grapheneos.pdfviewer.ui.GlassSegmented
+import app.grapheneos.pdfviewer.ui.SwitchRow
 import app.grapheneos.pdfviewer.ui.glass
-import app.grapheneos.pdfviewer.ui.glassChrome
+import app.grapheneos.pdfviewer.ui.glassFieldColors
 import app.grapheneos.pdfviewer.ui.glassStyle
 import app.grapheneos.pdfviewer.ui.pressScale
-import app.grapheneos.pdfviewer.ui.rememberBackdrop
+import app.grapheneos.pdfviewer.ui.rememberDrop
+import app.grapheneos.pdfviewer.ui.rememberGlassGlow
 
 /**
  * Full-screen AI assistant. [pageAccess] is null on the home screen, where only model management,
@@ -138,17 +135,12 @@ fun AiPanel(
     onDismiss: () -> Unit,
     startReviewing: Boolean = false
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
+    GlassDialog(onDismiss) { close ->
         var reviewing by rememberSaveable { mutableStateOf(startReviewing) }
         val dueCards by viewModel.dueCards.collectAsStateWithLifecycle()
         val notice by viewModel.notice.collectAsStateWithLifecycle()
         val context = LocalContext.current
         val density = LocalDensity.current
-        val backdrop = rememberBackdrop()
-        var headerHeight by remember { mutableStateOf(0.dp) }
         var askHeight by remember { mutableStateOf(0.dp) }
 
         LaunchedEffect(notice) {
@@ -158,112 +150,41 @@ fun AiPanel(
             }
         }
 
-        // Sheet-like entrance: the content rises and fades in with a spring, the bars fade in.
-        val visible = remember { MutableTransitionState(false).apply { targetState = true } }
-        GlassBackdrop(
-            backdrop = backdrop,
-            overlay = {
-                AnimatedVisibility(visibleState = visible, enter = fadeIn(tween(260))) {
-                    Box(Modifier.fillMaxSize().imePadding()) {
-                        // Title bar: glass over the scrolling tools, which show through blurred.
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .onSizeChanged { headerHeight = with(density) { it.height.toDp() } }
-                                .glassChrome(backdrop, HeaderShape)
-                                .statusBarsPadding()
-                                .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
-                        ) {
-                            AnimatedContent(
-                                targetState = reviewing,
-                                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
-                                label = "title",
-                                modifier = Modifier.weight(1f)
-                            ) { isReviewing ->
-                                Text(
-                                    stringResource(if (isReviewing) R.string.ai_review_title else R.string.ai_title),
-                                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            GlassIconButton(
-                                Icons.Default.Close,
-                                contentDescription = stringResource(R.string.action_close),
-                                onClick = { if (reviewing) reviewing = false else onDismiss() }
-                            )
-                        }
-                        AnimatedVisibility(
-                            visible = !reviewing,
-                            enter = fadeIn() + slideInVertically { it / 2 },
-                            exit = fadeOut() + slideOutVertically { it / 2 },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .onSizeChanged { askHeight = with(density) { it.height.toDp() } }
-                        ) {
-                            AskBar(
-                                viewModel,
-                                pageAccess,
-                                backdrop,
-                                Modifier
-                                    .navigationBarsPadding()
-                                    .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
-                            )
-                        }
-                    }
-                }
+        GlassScreen(
+            title = stringResource(if (reviewing) R.string.ai_review_title else R.string.ai_title),
+            onClose = { if (reviewing && !startReviewing) reviewing = false else close() },
+            bottom = { glass, top ->
+                AskBar(
+                    viewModel, pageAccess, glass, shown = !reviewing,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .onSizeChanged { askHeight = with(density) { it.height.toDp() } }
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(start = 13.dp, end = 13.dp, top = 6.dp, bottom = 12.dp)
+                )
+                if (reviewing) ReviewView(glass, dueCards, top, onRate = viewModel::rate)
             }
-        ) {
-            AnimatedVisibility(
-                visibleState = visible,
-                enter = slideInVertically(
-                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)
-                ) { it / 6 } + fadeIn(tween(220))
-            ) {
+        ) { top ->
+            AnimatedVisibility(visible = !reviewing, enter = fadeIn(tween(220)), exit = fadeOut(tween(120))) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .imePadding()
                         .verticalScroll(rememberScrollState())
-                        .padding(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = headerHeight + 12.dp,
-                            bottom = (if (reviewing) 0.dp else askHeight) + 16.dp
-                        ),
+                        .padding(start = 16.dp, end = 16.dp, top = top + 16.dp, bottom = askHeight + 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    AnimatedContent(
-                        targetState = reviewing,
-                        transitionSpec = {
-                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f)) togetherWith fadeOut(tween(120))
-                        },
-                        label = "page"
-                    ) { isReviewing ->
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            if (isReviewing) {
-                                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                                    ReviewView(due = dueCards, onRate = viewModel::rate)
-                                }
-                            } else {
-                                ModelPill(viewModel)
-                                ToolsSection(viewModel, pageAccess, dueCards.size, onReview = {
-                                    viewModel.refreshDeck()
-                                    reviewing = true
-                                })
-                                OutputSection(viewModel, pageAccess)
-                            }
-                        }
-                    }
+                    ModelPill(viewModel)
+                    ToolsSection(viewModel, pageAccess, dueCards.size, onReview = {
+                        viewModel.refreshDeck()
+                        reviewing = true
+                    })
+                    OutputSection(viewModel, pageAccess)
                 }
             }
         }
     }
 }
-
-private val HeaderShape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
 
 @Composable
 private fun SectionTitle(text: String) {
@@ -300,15 +221,9 @@ private fun ModelPill(viewModel: AiViewModel) {
     }
 
     // Status without colour: a solid dot when ready, a breathing one while loading, a ring otherwise.
-    val breathing by rememberInfiniteTransition(label = "status").animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-        label = "breath"
-    )
     val dotAlpha = when (state) {
         is EngineState.Ready -> 1f
-        EngineState.Loading -> breathing
+        EngineState.Loading -> breathing()
         else -> 0f
     }
     val statusText = if (models.isEmpty()) stringResource(R.string.ai_model_none_short) else when (val s = state) {
@@ -339,6 +254,7 @@ private fun ModelPill(viewModel: AiViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(interactionSource = rowInteraction, indication = null) { expanded = !expanded }
+                    .heightIn(min = 48.dp)
             ) {
                 Box(
                     Modifier
@@ -356,13 +272,7 @@ private fun ModelPill(viewModel: AiViewModel) {
                 )
                 // The one action that matters right now, so most people never need to expand.
                 when {
-                    progress != null -> Unit
-                    models.isEmpty() -> GlassButton(
-                        text = stringResource(R.string.ai_install_model),
-                        icon = Icons.Outlined.FileOpen,
-                        onClick = { picker.launch(arrayOf("*/*")) },
-                        prominent = true
-                    )
+                    progress != null || models.isEmpty() -> Unit
                     state == EngineState.Unloaded || state is EngineState.Error -> GlassButton(
                         text = stringResource(R.string.ai_model_load),
                         onClick = viewModel::loadActiveModel,
@@ -380,6 +290,16 @@ private fun ModelPill(viewModel: AiViewModel) {
                 )
             }
 
+            if (progress == null && models.isEmpty()) {
+                // On a line of its own: beside the words it left them no room on a narrow phone.
+                GlassButton(
+                    text = stringResource(R.string.ai_install_model),
+                    icon = Icons.Outlined.FileOpen,
+                    onClick = { picker.launch(arrayOf("*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    prominent = true
+                )
+            }
             if (state == EngineState.Loading) {
                 val loaded by animateFloatAsState(loadProgress ?: 0f, label = "load")
                 GlassProgress(if (loadProgress == null) null else loaded)
@@ -403,7 +323,7 @@ private fun ModelPill(viewModel: AiViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .pressScale(interaction, 0.98f)
+                                .pressScale(interaction)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(if (isActive) style.selectedFill.copy(alpha = 0.6f) else Color.Transparent)
                                 .clickable(interactionSource = interaction, indication = null) {
@@ -433,29 +353,15 @@ private fun ModelPill(viewModel: AiViewModel) {
                         }
                     }
                     if (models.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.ai_use_gpu), style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    (state as? EngineState.Ready)?.gpu
-                                        ?.let { stringResource(R.string.ai_use_gpu_running, it) }
-                                        ?: stringResource(R.string.ai_use_gpu_hint),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = useGpu,
-                                onCheckedChange = viewModel::setUseGpu,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = if (style.dark) Color.Black else Color.White,
-                                    checkedTrackColor = style.ink
-                                )
-                            )
-                        }
+                        SwitchRow(
+                            title = stringResource(R.string.ai_use_gpu),
+                            hint = (state as? EngineState.Ready)?.gpu
+                                ?.let { stringResource(R.string.ai_use_gpu_running, it) }
+                                ?: stringResource(R.string.ai_use_gpu_hint),
+                            checked = useGpu,
+                            onCheckedChange = viewModel::setUseGpu,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        )
                         if (useGpu) {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -477,27 +383,13 @@ private fun ModelPill(viewModel: AiViewModel) {
                         }
                     }
                     if (models.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.ai_sleep), style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    stringResource(R.string.ai_sleep_hint),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = sleepEnabled,
-                                onCheckedChange = viewModel::setSleepEnabled,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = if (style.dark) Color.Black else Color.White,
-                                    checkedTrackColor = style.ink
-                                )
-                            )
-                        }
+                        SwitchRow(
+                            title = stringResource(R.string.ai_sleep),
+                            hint = stringResource(R.string.ai_sleep_hint),
+                            checked = sleepEnabled,
+                            onCheckedChange = viewModel::setSleepEnabled,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        )
                         Column(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
@@ -579,45 +471,24 @@ private fun ModelPill(viewModel: AiViewModel) {
                                 )
                             }
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(start = 44.dp, end = 10.dp)
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.ai_phone_voice), style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    stringResource(R.string.ai_phone_voice_hint),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(checked = usePhoneVoice, onCheckedChange = viewModel::setUsePhoneVoice)
-                        }
+                        SwitchRow(
+                            title = stringResource(R.string.ai_phone_voice),
+                            hint = stringResource(R.string.ai_phone_voice_hint),
+                            checked = usePhoneVoice,
+                            onCheckedChange = viewModel::setUsePhoneVoice,
+                            modifier = Modifier.padding(start = 44.dp, end = 10.dp)
+                        )
                         if (installed.isArabic && !usePhoneVoice) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().padding(start = 44.dp, end = 10.dp)
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(stringResource(R.string.ai_auto_tashkeel), style = MaterialTheme.typography.bodyMedium)
-                                    Text(
-                                        stringResource(
-                                            if (state is EngineState.Ready) R.string.ai_auto_tashkeel_hint
-                                            else R.string.ai_auto_tashkeel_needs_model
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(
-                                    checked = autoTashkeel,
-                                    onCheckedChange = viewModel::setAutoTashkeel,
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = if (style.dark) Color.Black else Color.White,
-                                        checkedTrackColor = style.ink
-                                    )
-                                )
-                            }
+                            SwitchRow(
+                                title = stringResource(R.string.ai_auto_tashkeel),
+                                hint = stringResource(
+                                    if (state is EngineState.Ready) R.string.ai_auto_tashkeel_hint
+                                    else R.string.ai_auto_tashkeel_needs_model
+                                ),
+                                checked = autoTashkeel,
+                                onCheckedChange = viewModel::setAutoTashkeel,
+                                modifier = Modifier.padding(start = 44.dp, end = 10.dp)
+                            )
                         }
                     }
                     Text(
@@ -650,31 +521,14 @@ private fun ModelPill(viewModel: AiViewModel) {
     }
 }
 
-/** Thin rounded progress bar in the ink colour. */
+/** Comes and goes while the model is being loaded; nothing moves otherwise. */
 @Composable
-private fun GlassProgress(progress: Float? = null) {
-    val style = glassStyle()
-    val modifier = Modifier
-        .fillMaxWidth()
-        .height(6.dp)
-        .clip(RoundedCornerShape(50))
-    if (progress == null) {
-        LinearProgressIndicator(
-            modifier = modifier,
-            color = style.accent,
-            trackColor = style.accent.copy(alpha = 0.15f),
-            strokeCap = StrokeCap.Round
-        )
-    } else {
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = modifier,
-            color = style.accent,
-            trackColor = style.accent.copy(alpha = 0.15f),
-            strokeCap = StrokeCap.Round
-        )
-    }
-}
+private fun breathing(): Float = rememberInfiniteTransition(label = "status").animateFloat(
+    initialValue = 0.25f,
+    targetValue = 1f,
+    animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+    label = "breath"
+).value
 
 @Composable
 private fun ToolsSection(
@@ -831,12 +685,13 @@ private fun ToolTile(spec: ToolSpec, modifier: Modifier = Modifier) {
     }
 }
 
-/** Message-app style question bar: language chip, text, mic, send. Pinned to the bottom. */
+/** Message-app style question bar, a drop of the screen's [glass] at the bottom: language, text, mic, send. */
 @Composable
 private fun AskBar(
     viewModel: AiViewModel,
     pageAccess: PageAccess?,
-    backdrop: Backdrop,
+    glass: GlassDrops,
+    shown: Boolean,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -869,94 +724,89 @@ private fun AskBar(
         }
     }
 
-    TextField(
-        value = text,
-        onValueChange = { viewModel.askText.value = it },
-        placeholder = {
-            Text(
-                stringResource(if (transcribing) R.string.ai_transcribing else R.string.ai_ask_hint),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        shape = RoundedCornerShape(28.dp),
-        maxLines = 4,
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color.Transparent,
-            unfocusedContainerColor = Color.Transparent,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            cursorColor = style.accent
-        ),
-        modifier = modifier
-            .fillMaxWidth()
-            .glassChrome(backdrop, RoundedCornerShape(28.dp), elevation = 14.dp),
-        leadingIcon = {
-            // Dictation language: one tap switches between Arabic and English.
-            val interaction = remember { MutableInteractionSource() }
-            val label = stringResource(if (arabic) R.string.ai_lang_toggle_ar else R.string.ai_lang_toggle_en)
-            val description = stringResource(R.string.ai_lang_toggle_desc)
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .padding(start = 6.dp)
-                    .size(34.dp)
-                    .pressScale(interaction, 0.9f)
-                    .clip(CircleShape)
-                    .glass(style, CircleShape, elevation = 2.dp)
-                    .clickable(interactionSource = interaction, indication = null) { arabic = !arabic }
-                    .semantics { contentDescription = description }
-            ) {
-                AnimatedContent(
-                    targetState = label,
-                    transitionSpec = { (fadeIn(tween(160)) + scaleIn(initialScale = 0.7f)) togetherWith fadeOut(tween(90)) },
-                    label = "lang"
-                ) { value ->
-                    Text(
-                        value,
-                        color = style.accent,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
-            }
-        },
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (transcribing) {
-                    CircularProgressIndicator(
-                        color = style.accent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.padding(12.dp).size(22.dp)
-                    )
-                } else IconButton(onClick = ::toggleDictation) {
-                    Icon(
-                        if (listening) Icons.Default.MicOff else Icons.Default.Mic,
-                        tint = style.ink,
-                        contentDescription = stringResource(
-                            if (listening) R.string.ai_mic_stop else R.string.ai_mic_start
-                        )
-                    )
-                }
-                val canSend = state is EngineState.Ready && text.isNotBlank()
-                IconButton(onClick = { viewModel.ask(pageAccess) }, enabled = canSend) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(style.ink.copy(alpha = if (canSend) 1f else 0.18f))
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            tint = if (style.dark) Color.Black else Color.White,
-                            contentDescription = stringResource(R.string.ai_ask_send),
-                            modifier = Modifier.size(18.dp)
+    val drop = glass.rememberDrop(exit = DropExit.Down, dense = 1f)
+    GlassDrop(glass, drop, modifier.fillMaxWidth(), shown, radius = 28.dp) {
+        TextField(
+            value = text,
+            onValueChange = { viewModel.askText.value = it },
+            placeholder = {
+                Text(
+                    stringResource(if (transcribing) R.string.ai_transcribing else R.string.ai_ask_hint),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            shape = RoundedCornerShape(28.dp),
+            maxLines = 4,
+            colors = glassFieldColors(),
+            modifier = Modifier.fillMaxWidth(),
+            leadingIcon = {
+                // Dictation language: one tap switches between Arabic and English.
+                val interaction = remember { MutableInteractionSource() }
+                val label = stringResource(if (arabic) R.string.ai_lang_toggle_ar else R.string.ai_lang_toggle_en)
+                val description = stringResource(R.string.ai_lang_toggle_desc)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .pressScale(interaction)
+                        .clickable(interactionSource = interaction, indication = null, role = Role.Button) { arabic = !arabic }
+                        .semantics { contentDescription = description }
+                        .padding(6.dp)
+                        .clip(CircleShape)
+                        .background(style.ink.copy(alpha = 0.08f))
+                ) {
+                    AnimatedContent(
+                        targetState = label,
+                        transitionSpec = { (fadeIn(tween(160)) + scaleIn(initialScale = 0.7f)) togetherWith fadeOut(tween(90)) },
+                        label = "lang"
+                    ) { value ->
+                        Text(
+                            value,
+                            color = style.accent,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                         )
                     }
                 }
+            },
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (transcribing) {
+                        CircularProgressIndicator(
+                            color = style.accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.padding(12.dp).size(22.dp)
+                        )
+                    } else IconButton(onClick = ::toggleDictation) {
+                        Icon(
+                            if (listening) Icons.Default.MicOff else Icons.Default.Mic,
+                            tint = style.ink,
+                            contentDescription = stringResource(
+                                if (listening) R.string.ai_mic_stop else R.string.ai_mic_start
+                            )
+                        )
+                    }
+                    val canSend = state is EngineState.Ready && text.isNotBlank()
+                    IconButton(onClick = { viewModel.ask(pageAccess) }, enabled = canSend) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(style.ink.copy(alpha = if (canSend) 1f else 0.18f))
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                tint = if (style.dark) Color.Black else Color.White,
+                                contentDescription = stringResource(R.string.ai_ask_send),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
             }
-        }
-    )
+        )
+    }
 }
 
 @Composable
@@ -980,7 +830,7 @@ private fun OutputSection(viewModel: AiViewModel, pageAccess: PageAccess?) {
     ) { out ->
         when (out) {
             AiOutput.Idle -> Spacer(Modifier.height(1.dp))
-            is AiOutput.Working -> GlassCard(modifier = Modifier.fillMaxWidth().animateContentSize()) {
+            is AiOutput.Working -> GlassCard(Modifier.fillMaxWidth().animateContentSize(), glow = rememberGlassGlow(true)) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionTitle(stringResource(out.titleRes))
                     GlassProgress()
@@ -1037,12 +887,8 @@ private fun OutputSection(viewModel: AiViewModel, pageAccess: PageAccess?) {
                     MindMapView(out.root)
                 }
             }
-            is AiOutput.QuizResult -> GlassCard(modifier = Modifier.fillMaxWidth()) {
-                QuizView(out.quiz, out.savedCards, onWrongAnswer = viewModel::saveMistake)
-            }
-            is AiOutput.Failure -> GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text(out.message, color = MaterialTheme.colorScheme.error)
-            }
+            is AiOutput.QuizResult -> QuizView(out.quiz, out.savedCards, onWrongAnswer = viewModel::saveMistake)
+            is AiOutput.Failure -> GlassMessage(out.message, color = MaterialTheme.colorScheme.error)
         }
     }
 }

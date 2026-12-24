@@ -39,6 +39,8 @@
     <string name="reload">إعادة التحميل</string>
 
     <string name="password_prompt_hint">كلمة المرور</string>
+    <string name="password_show">إظهار كلمة المرور</string>
+    <string name="password_hide">إخفاء كلمة المرور</string>
     <string name="password_prompt_description">أدخل كلمة المرور لفك تشفير ملف PDF هذا</string>
     <string name="invalid_password">كلمة المرور غير صحيحة</string>
     <string name="open">فتح</string>
@@ -70,6 +72,18 @@
     <string name="reading_mode_paper">ورق</string>
     <string name="reading_mode_warm">ورق دافئ (ليلي)</string>
     <string name="reading_mode_original">الأصلي (أبيض)</string>
+    <string name="paper_texture">ملمس الورق</string>
+    <string name="paper_texture_smooth">أملس</string>
+    <string name="paper_texture_normal">عادي</string>
+    <string name="paper_texture_strong">بارز</string>
+    <string name="follow_light">الصفحة تتبع ضوء الغرفة</string>
+    <string name="follow_light_summary">يخفت سطوع الصفحة ويزيد مع الضوء حولك، مثل ورقة على مكتبك</string>
+    <string name="light_shift">سطوع الصفحة</string>
+    <string name="light_shift_darker">أعتم</string>
+    <string name="light_shift_lighter">أسطع</string>
+    <string name="text_size_small">النص في هذه الصفحة صغير</string>
+    <string name="text_size_comfortable">حجم النص في هذه الصفحة مناسب</string>
+    <string name="text_size_enlarge">تكبير النص</string>
 
     <string name="library_title">ملفاتي</string>
     <string name="library_search_hint">ابحث في الأسماء ونصوص الملفات</string>
@@ -378,4 +392,19 @@
     <string name="occlusion_question">%1$s، صفحة %2$d: ما المخفي؟</string>
     <string name="ai_phone_voice">استخدم صوت الهاتف</string>
     <string name="ai_phone_voice_hint">مثل صوت سامسونج، حسب ما تختاره في إعدادات تحويل النص إلى كلام</string>
+    <string name="liquid_glass">الزجاج السائل</string>
+    <string name="action_back">رجوع</string>
+    <string name="page_of">صفحة %1$d من %2$d</string>
+    <string name="page_of_short">%1$d من %2$d</string>
+    <string name="library_search_short">ابحث في الملفات</string>
+    <string name="reader_show_bar">أظهر الشريط</string>
+    <string name="lens_open">عدسة الترجمة</string>
+    <string name="lens_close">أغلق العدسة</string>
+    <string name="lens_hint">حرّك العدسة بإصبعك</string>
+    <string name="lens_empty">لا يوجد نص تحت العدسة</string>
+    <string name="lens_up">حرّك العدسة إلى أعلى</string>
+    <string name="lens_down">حرّك العدسة إلى أسفل</string>
+    <string name="ai_open_all">افتح المساعد الكامل</string>
+    <string name="ai_note_reading">أقرأ الصفحة…</string>
+    <string name="ai_note_done">تم</string>
 </resources>

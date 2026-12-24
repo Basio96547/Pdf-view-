@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -43,10 +44,14 @@ class Backdrop internal constructor(internal val layer: GraphicsLayer) {
     internal var origin by mutableStateOf(Offset.Zero)
 }
 
+/** [picture]: keep what is behind as a finished picture. A WebView needs it: it must not be drawn a second time for the glass. */
 @Composable
-fun rememberBackdrop(): Backdrop {
+fun rememberBackdrop(picture: Boolean = false): Backdrop {
     val layer = rememberGraphicsLayer()
-    return remember(layer) { Backdrop(layer) }
+    return remember(layer) {
+        if (picture) layer.compositingStrategy = CompositingStrategy.Offscreen
+        Backdrop(layer)
+    }
 }
 
 /** Blur needs RenderEffect (Android 12 and later); older phones get denser glass instead. */

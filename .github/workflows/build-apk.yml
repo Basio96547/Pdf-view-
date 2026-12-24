@@ -43,3 +43,14 @@ jobs:
             --target "$GITHUB_SHA" --prerelease \
             --title "Latest debug build" \
             --notes "Debug APK built from $GITHUB_SHA"
+      # a build of another branch, started by hand: its own `preview` release, so `latest-debug` stays as it is
+      - name: Publish a preview of a manual run
+        if: github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/*.apk pdf-viewer-debug.apk
+          NOTES="Debug APK of branch $GITHUB_REF_NAME, commit $GITHUB_SHA."
+          gh release view preview > /dev/null 2>&1 || gh release create preview --target "$GITHUB_SHA" --prerelease --title "Preview debug build" --notes "$NOTES"
+          gh release upload preview pdf-viewer-debug.apk --clobber
+          gh release edit preview --notes "$NOTES"

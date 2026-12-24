@@ -3,6 +3,7 @@ package app.grapheneos.pdfviewer.study
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,17 +15,18 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -41,10 +43,7 @@ import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,20 +55,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.grapheneos.pdfviewer.R
-import app.grapheneos.pdfviewer.ui.DialogBackgroundBlur
+import app.grapheneos.pdfviewer.ui.GlassAction
 import app.grapheneos.pdfviewer.ui.GlassAlertDialog
 import app.grapheneos.pdfviewer.ui.GlassButton
 import app.grapheneos.pdfviewer.ui.GlassCard
-import app.grapheneos.pdfviewer.ui.GlassIconButton
-import app.grapheneos.pdfviewer.ui.floatingGlassStyle
-import app.grapheneos.pdfviewer.ui.glass
+import app.grapheneos.pdfviewer.ui.GlassDialog
+import app.grapheneos.pdfviewer.ui.GlassField
+import app.grapheneos.pdfviewer.ui.GlassScreen
+import app.grapheneos.pdfviewer.ui.ScreenAction
 import app.grapheneos.pdfviewer.ui.glassStyle
+import app.grapheneos.pdfviewer.ui.pressScale
+import app.grapheneos.pdfviewer.ui.writtenAs
 
 /** Ink colours offered for the S Pen, as the viewer names them. */
 val InkColors = listOf(
@@ -86,16 +88,23 @@ private fun HighlightColor.color() = Color(argb)
 @Composable
 private fun Swatch(color: Color, selected: Boolean, description: String, onClick: () -> Unit) {
     val ink = glassStyle().ink
+    val interaction = remember { MutableInteractionSource() }
     Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(30.dp)
-            .clip(CircleShape)
-            .border(if (selected) 2.5.dp else 1.dp, if (selected) ink else ink.copy(alpha = 0.2f), CircleShape)
-            .padding(4.dp)
-            .clip(CircleShape)
-            .background(color)
-            .clickable(onClickLabel = description, onClick = onClick)
-    )
+            .size(48.dp)
+            .pressScale(interaction)
+            .clickable(interaction, indication = null, onClickLabel = description, role = Role.Button, onClick = onClick)
+    ) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .border(if (selected) 2.5.dp else 1.dp, if (selected) ink else ink.copy(alpha = 0.2f), CircleShape)
+                .padding(4.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+    }
 }
 
 /** Note, colour and actions of one highlight. */
@@ -109,7 +118,6 @@ fun HighlightDialog(
 ) {
     var note by remember(highlight.id) { mutableStateOf(highlight.note) }
     var color by remember(highlight.id) { mutableStateOf(HighlightColor.of(highlight.color)) }
-    val style = glassStyle()
     GlassAlertDialog(
         onDismissRequest = { onSave(note, color) },
         title = { Text(stringResource(R.string.highlight_title, highlight.page)) },
@@ -117,7 +125,7 @@ fun HighlightDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "“${highlight.text}”",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.writtenAs(highlight.text),
                     maxLines = 6,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -126,22 +134,14 @@ fun HighlightDialog(
                         .background(color.color().copy(alpha = 0.22f))
                         .padding(10.dp)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row {
                     for (option in HighlightColor.entries) {
                         Swatch(option.color().copy(alpha = 1f), option == color, option.jsName) { color = option }
                     }
                 }
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    placeholder = { Text(stringResource(R.string.highlight_note_hint)) },
-                    minLines = 2,
-                    maxLines = 6,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = style.ink,
-                        cursorColor = style.ink
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                GlassField(
+                    note, { note = it }, stringResource(R.string.highlight_note_hint), Modifier.fillMaxWidth(),
+                    minLines = 2, maxLines = 6
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassButton(
@@ -158,12 +158,12 @@ fun HighlightDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(note, color) }) {
-                Text(stringResource(R.string.action_save_short), color = style.ink)
+            GlassAction(onClick = { onSave(note, color) }, prominent = true) {
+                Text(stringResource(R.string.action_save_short))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = style.ink) }
+            GlassAction(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }
@@ -177,24 +177,19 @@ fun NotesScreen(
     onShare: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
-        DialogBackgroundBlur()
+    GlassDialog(onDismiss) { close ->
         val style = glassStyle()
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    if (style.dark) Color(0xFF1C1C1E).copy(alpha = 0.82f) else Color(0xFFF7F4EE).copy(alpha = 0.86f)
-                )
-        ) {
+        GlassScreen(
+            title = stringResource(R.string.notes_title),
+            subtitle = stringResource(R.string.notes_count, notes.highlights.size, notes.inkPages.size),
+            onClose = close,
+            action = ScreenAction(Icons.Outlined.Share, stringResource(R.string.notes_share), !notes.isEmpty, onShare)
+        ) { top ->
             val byPage = notes.highlights.groupBy { it.page }.toSortedMap()
             val inkOnly = notes.inkPages.filter { it !in byPage.keys }
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 96.dp, bottom = bottom + 24.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 14.dp, bottom = bottom + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -228,12 +223,12 @@ fun NotesScreen(
                                         .background(HighlightColor.of(h.color).color().copy(alpha = 1f))
                                 )
                                 Column(Modifier.padding(start = 10.dp)) {
-                                    Text(h.text, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                    Text(h.text, style = MaterialTheme.typography.bodyMedium.writtenAs(h.text), maxLines = 4, overflow = TextOverflow.Ellipsis)
                                     if (h.note.isNotBlank()) {
                                         Spacer(Modifier.height(6.dp))
                                         Text(
                                             h.note,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold).writtenAs(h.note),
                                             color = style.ink
                                         )
                                     }
@@ -245,37 +240,6 @@ fun NotesScreen(
                 for (page in inkOnly) {
                     item(key = "ink-$page") { PageHeader(page, hasInk = true, onOpen = { onOpenPage(page) }) }
                 }
-            }
-            // Floating glass title bar.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .glass(floatingGlassStyle(), RoundedCornerShape(50), elevation = 10.dp)
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-            ) {
-                GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_close), onDismiss, size = 40.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.notes_title),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        stringResource(R.string.notes_count, notes.highlights.size, notes.inkPages.size),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                GlassIconButton(
-                    Icons.Outlined.Share,
-                    stringResource(R.string.notes_share),
-                    onShare,
-                    enabled = !notes.isEmpty,
-                    size = 40.dp
-                )
             }
         }
     }
@@ -289,9 +253,10 @@ private fun PageHeader(page: Int, hasInk: Boolean, onOpen: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button, onClick = onOpen)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
             stringResource(R.string.page_short, page),
@@ -317,24 +282,27 @@ private fun PageHeader(page: Int, hasInk: Boolean, onOpen: () -> Unit) {
     }
 }
 
-/** A tool button of the pen bar: glass circle, filled with ink when chosen. */
+/** A tool button of the floating bars: a circle, filled with ink when chosen. */
 @Composable
 private fun ToolButton(icon: ImageVector, description: String, selected: Boolean, onClick: () -> Unit) {
-    val style = floatingGlassStyle()
+    val style = glassStyle()
+    val interaction = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(40.dp)
+            .size(48.dp)
+            .pressScale(interaction)
+            .padding(3.dp)
             .clip(CircleShape)
             .background(if (selected) style.ink else Color.Transparent)
-            .clickable(onClickLabel = description, onClick = onClick)
+            .clickable(interaction, indication = null, onClickLabel = description, role = Role.Button, onClick = onClick)
     ) {
         Icon(icon, contentDescription = description, tint = if (selected) (if (style.dark) Color.Black else Color.White) else style.ink)
     }
 }
 
 /**
- * Floating glass bar while writing with the S Pen: pen, highlighter, eraser, colours, undo and
+ * What is on the drop while writing with the S Pen: pen, highlighter, eraser, colours, undo and
  * done. A finger still scrolls the page; the pen's side button erases.
  */
 @Composable
@@ -348,15 +316,11 @@ fun InkBar(
     onDone: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val style = floatingGlassStyle()
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier
-            .glass(style, RoundedCornerShape(28.dp), elevation = 14.dp)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+        modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             ToolButton(Icons.Outlined.Draw, stringResource(R.string.ink_pen), tool == "pen") { onTool("pen") }
             ToolButton(Icons.Outlined.BorderColor, stringResource(R.string.ink_highlighter), tool == "highlighter") { onTool("highlighter") }
             ToolButton(Icons.Outlined.CleaningServices, stringResource(R.string.ink_eraser), tool == "eraser") { onTool("eraser") }
@@ -366,7 +330,7 @@ fun InkBar(
             ToolButton(Icons.Default.Check, stringResource(R.string.ink_done), true, onDone)
         }
         if (tool != "eraser") {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row {
                 for ((name, swatch) in InkColors) {
                     Swatch(swatch, name == color, name) { onColor(name) }
                 }
@@ -375,7 +339,7 @@ fun InkBar(
     }
 }
 
-/** Floating glass player of listen mode: page, play / pause, page skip, speed, stop. */
+/** What is on the drop of listen mode: page, play / pause, page skip, speed, stop. */
 @Composable
 fun ListenBar(
     state: ListenState,
@@ -386,13 +350,8 @@ fun ListenBar(
     onStop: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val style = floatingGlassStyle()
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = modifier
-            .glass(style, RoundedCornerShape(28.dp), elevation = 14.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    ) {
+    val style = glassStyle()
+    Column(modifier = modifier.padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -423,11 +382,15 @@ fun ListenBar(
                     "${if (rate % 1f == 0f) rate.toInt().toString() else rate.toString()}×",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
                     color = if (selected) (if (style.dark) Color.Black else Color.White) else style.ink,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier
+                        .weight(1f)
+                        .selectable(selected, role = Role.RadioButton) { onRate(rate) }
+                        .padding(vertical = 8.dp)
                         .clip(RoundedCornerShape(50))
                         .background(if (selected) style.ink else style.ink.copy(alpha = 0.08f))
-                        .clickable { onRate(rate) }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .heightIn(min = 32.dp)
+                        .wrapContentHeight()
                 )
             }
         }

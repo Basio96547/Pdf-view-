@@ -31,7 +31,6 @@ class TtsController(context: Context, private val onSpeakingChanged: (Boolean) -
                     override fun onError(utteranceId: String?) = chunkFinished()
                 })
                 pending?.let { speak(it) }
-                pending = null
             }
         }
     }
@@ -60,8 +59,12 @@ class TtsController(context: Context, private val onSpeakingChanged: (Boolean) -
         val voice = NeuralVoice.voiceFor(appContext, text)
         if (voice != null) {
             stop()
+            val turn = turn
             Thread {
-                if (NeuralVoice.load(appContext, voice)) {
+                val loaded = NeuralVoice.load(appContext, voice)
+                // Loading takes a second or two: "stop" or another text may have come meanwhile.
+                if (turn != this.turn) return@Thread
+                if (loaded) {
                     val chunks = splitForSpeech(text, 400)
                     synchronized(this) { remaining = chunks.size }
                     onSpeakingChanged(chunks.isNotEmpty())
@@ -92,7 +95,12 @@ class TtsController(context: Context, private val onSpeakingChanged: (Boolean) -
         }
     }
 
+    /** Changes with every stop, so a text still waiting for its voice is not read after it. */
+    @Volatile private var turn = 0
+
     fun stop() {
+        turn++
+        pending = null
         NeuralVoice.stop()
         tts.stop()
         synchronized(this) { remaining = 0 }
@@ -118,8 +126,10 @@ class TtsController(context: Context, private val onSpeakingChanged: (Boolean) -
                 var part = sentence
                 while (part.length > limit) {
                     if (current.isNotEmpty()) { chunks += current.toString(); current.clear() }
-                    chunks += part.substring(0, limit)
-                    part = part.substring(limit)
+                    // At the last space that fits: half a word is read as another word.
+                    val cut = (limit downTo 1).firstOrNull { part[it].isWhitespace() } ?: limit
+                    chunks += part.substring(0, cut)
+                    part = part.substring(cut).trimStart()
                 }
                 if (current.length + part.length + 1 > limit && current.isNotEmpty()) {
                     chunks += current.toString()

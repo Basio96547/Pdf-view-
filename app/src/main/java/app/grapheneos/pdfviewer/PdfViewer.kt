@@ -12,6 +12,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.annotation.VisibleForTesting
+import app.grapheneos.pdfviewer.ui.FilePortal
+import app.grapheneos.pdfviewer.ui.FilePortalHost
+import app.grapheneos.pdfviewer.ui.LiquidGlass
 import app.grapheneos.pdfviewer.ui.PdfViewerTheme
 import app.grapheneos.pdfviewer.ui.AutoRefreshRate
 import app.grapheneos.pdfviewer.viewModel.PdfViewModel
@@ -30,6 +33,7 @@ class PdfViewer : ComponentActivity() {
 
     val viewModel: PdfViewModel by viewModels()
     private val refreshRate = AutoRefreshRate(this)
+    private var leaving = false
 
     @VisibleForTesting
     internal var webView: WebView? = null
@@ -44,6 +48,7 @@ class PdfViewer : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        LiquidGlass.load(this)
 
         var initialMimeError = false
         if (savedInstanceState == null &&
@@ -75,15 +80,35 @@ class PdfViewer : ComponentActivity() {
 
         setContent {
             PdfViewerTheme {
-                PdfViewerScreen(
-                    viewModel = viewModel,
-                    initialMimeError = initialMimeError,
-                    onRequestRecreate = { recreate() },
-                    onWebViewCreated = { webView = it },
-                    onWebViewDestroyed = { webView = null }
-                )
+                FilePortalHost(FilePortal.of(intent), onBack = ::leave) {
+                    PdfViewerScreen(
+                        viewModel = viewModel,
+                        initialMimeError = initialMimeError,
+                        onRequestRecreate = { recreate() },
+                        onWebViewCreated = { webView = it },
+                        onWebViewDestroyed = { webView = null }
+                    )
+                }
             }
         }
+    }
+
+    /** Back to the library. [shrunk]: this window already shows it, so it only has to take its place, without a movement. */
+    private fun leave(shrunk: Boolean) {
+        if (!shrunk) return finish()
+        leaving = true
+        startActivity(
+            Intent(this, LibraryActivity::class.java)
+                .setAction(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        )
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Only now that the library is in front: closing earlier would show the system's own movement.
+        if (leaving) finish()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

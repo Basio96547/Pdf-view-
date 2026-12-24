@@ -1,6 +1,7 @@
 package app.grapheneos.pdfviewer.ai
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,17 +12,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
@@ -88,22 +91,24 @@ private fun BranchRow(
     }
 }
 
+/** One idea: the branch colour is its edge, the words keep the ink of the glass. */
 @Composable
 private fun NodeBox(title: String, depth: Int, color: Color) {
-    val filled = depth <= 1
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (filled) color else MaterialTheme.colorScheme.surface,
-        contentColor = if (filled) Color.White else MaterialTheme.colorScheme.onSurface,
-        border = if (filled) null else BorderStroke(1.dp, color),
+    val ink = LocalContentColor.current
+    val shape = RoundedCornerShape(16.dp)
+    Text(
+        text = title,
+        style = if (depth == 0) {
+            MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+        } else {
+            MaterialTheme.typography.bodySmall
+        },
         modifier = Modifier
             .padding(vertical = 4.dp)
             .widthIn(max = 220.dp)
-    ) {
-        Text(
-            text = title,
-            style = if (depth == 0) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-        )
-    }
+            .clip(shape)
+            .background(if (depth <= 1) color.copy(alpha = 0.16f) else ink.copy(alpha = 0.05f))
+            .border(if (depth <= 1) 2.dp else 1.dp, color, shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    )
 }

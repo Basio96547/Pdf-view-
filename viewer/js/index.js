@@ -6,10 +6,11 @@ import {
     getDocument,
 } from "pdfjs-dist";
 import { getSimplifiedOutline } from "./outline.js";
-import { applyReadingMode } from "./paper.js";
+import { applyReadingMode, fitPaper, soakPicture } from "./paper.js";
 import { joinTextItems } from "./ai.js";
 import { rememberSpanPieces } from "./text.js";
 import { dropCoveredLines, fillOcrLayer, parseOcrLines } from "./ocr.js";
+import { typicalXHeight } from "./textsize.js";
 import { contentBounds, cropViewBox } from "./trim.js";
 import { createAnnotationLayers } from "./annotations.js";
 import { saveWithNotes } from "./export.js";
@@ -32,8 +33,10 @@ const ocrLayer = document.getElementById("ocr");
 /**
  * One per page, index = page number - 1.
  * unit: page size in CSS pixels at zoom 1 (rotated and trimmed), or null until known.
+ * xHeight: typical height of its small letters in the same pixels, 0 until known or without text.
  * @type {Array<{number: number, element: HTMLElement, unit: {width: number, height: number} | null,
- *   canvas: HTMLCanvasElement | null, canvasKey: string, text: HTMLElement | null, textKey: string}>}
+ *   canvas: HTMLCanvasElement | null, canvasKey: string, text: HTMLElement | null, textKey: string,
+ *   xHeight: number}>}
  */
 let slots = [];
 let zoomRatio = 1;
@@ -45,6 +48,9 @@ let reportedPage = 0;
 let pinnedScrollY = null;
 let pinching = false;
 let userZoomed = false;
+// The first page of the document has been drawn; its print is soaking into the paper meanwhile.
+let firstDrawn = false;
+let soaking = false;
 // Bumped for each document and each change that makes drawn pages stale.
 let generation = 0;
 let renderToken = null;
@@ -87,6 +93,11 @@ function insets() {
         right: channel.getInsetRight() / ratio,
         bottom: channel.getInsetBottom() / ratio,
     };
+}
+
+/** The middle of the top bar, in CSS pixels: where paper soaks in from unless told otherwise. */
+function topBar() {
+    return { x: globalThis.innerWidth / 2, y: insets().top / 2 };
 }
 
 /** Viewport of the page, trimmed to its printed area when margin trimming is on. */
@@ -239,7 +250,9 @@ function buildSlots(count) {
         element.className = "page";
         element.dataset.page = String(number);
         elements.push(element);
-        slots.push({ number, element, unit: null, canvas: null, canvasKey: "", text: null, textKey: "" });
+        slots.push({
+            number, element, unit: null, canvas: null, canvasKey: "", text: null, textKey: "", xHeight: 0
+        });
     }
     pagesDiv.replaceChildren(...elements);
 }
@@ -425,7 +438,8 @@ function update() {
             dropDrawing(slot);
         }
     }
-    if (renderToken !== null) {
+    // Drawing the next pages would make the short soak of the first one stutter.
+    if (renderToken !== null || soaking) {
         return;
     }
     const wantedCanvas = canvasKey();
@@ -488,6 +502,14 @@ async function renderSlot(slot) {
             }
             slot.canvas = canvas;
             slot.canvasKey = wantedCanvas;
+            if (!firstDrawn) {
+                firstDrawn = true;
+                soaking = true;
+                soakPicture(canvas, topBar(), function () {
+                    soaking = false;
+                    queueUpdate();
+                });
+            }
         }
 
         if (slot.textKey !== wantedText) {
@@ -502,6 +524,7 @@ async function renderSlot(slot) {
             await textLayer.render();
             // Where each span is on the page, to read Arabic pages drawn letter by letter in order.
             rememberSpanPieces(textLayer.textDivs, textContent.items);
+            slot.xHeight = typicalXHeight(textContent.items) * (page.userUnit || 1);
             if (stale() || wantedText !== textKey()) {
                 return;
             }
@@ -795,8 +818,22 @@ globalThis.requestPageImage = function (requestId, maxSide) {
     });
 };
 
-globalThis.setReadingMode = function (mode) {
-    applyReadingMode(mode);
+/**
+ * Shows the pages in reading mode [mode] with paper texture [texture] (see paper.js). A new mode
+ * soaks in from (x, y), a point of the screen in screen pixels, or from the top bar without one.
+ */
+globalThis.setReadingMode = function (mode, texture, x, y) {
+    const ratio = globalThis.devicePixelRatio || 1;
+    const origin = Number.isFinite(x) && Number.isFinite(y) ? { x: x / ratio, y: y / ratio } : topBar();
+    applyReadingMode(mode, texture, origin);
+};
+
+/**
+ * Typical height of the small letters of the current page at zoom 1, in CSS pixels (dp on Android).
+ * 0 when the page has no text of its own, such as a scan.
+ */
+globalThis.pageXHeight = function () {
+    return slots[currentPage - 1]?.xHeight ?? 0;
 };
 
 globalThis.loadDocument = function () {
@@ -809,7 +846,7 @@ globalThis.loadDocument = function () {
         return;
     }
     userZoomed = false;
-    applyReadingMode(channel.getReadingMode());
+    applyReadingMode(channel.getReadingMode(), channel.getPaperTexture());
     const pdfPassword = channel.getPassword();
     const loadingTask = getDocument({
         url: "https://localhost/placeholder.pdf",
@@ -875,6 +912,7 @@ async function startLayout() {
     const target = Math.min(Math.max(1, channel.getPage()), pdfDoc.numPages);
     buildSlots(pdfDoc.numPages);
     applyInsets();
+    firstDrawn = false;
     reportedPage = 0;
     currentPage = target;
     try {
@@ -944,6 +982,7 @@ globalThis.setTrimMargins = function (enabled) {
 };
 
 globalThis.onresize = () => {
+    fitPaper();
     if (pdfDoc === null || slots.length === 0) {
         return;
     }

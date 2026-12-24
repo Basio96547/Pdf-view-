@@ -2,23 +2,19 @@ package app.grapheneos.pdfviewer.study
 
 import android.content.Context
 import android.net.Uri
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,12 +26,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.grapheneos.pdfviewer.R
 import app.grapheneos.pdfviewer.ai.DeckStore
 import app.grapheneos.pdfviewer.library.PdfFile
 import app.grapheneos.pdfviewer.search.SearchIndex
 import app.grapheneos.pdfviewer.ui.FullScreenPanel
+import app.grapheneos.pdfviewer.ui.GlassAction
+import app.grapheneos.pdfviewer.ui.GlassButton
+import app.grapheneos.pdfviewer.ui.GlassCard
+import app.grapheneos.pdfviewer.ui.GlassField
+import app.grapheneos.pdfviewer.ui.GlassList
+import app.grapheneos.pdfviewer.ui.glass
+import app.grapheneos.pdfviewer.ui.glassStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -75,15 +79,10 @@ fun SubjectsScreen(files: List<PdfFile>, onOpen: (Uri, Int) -> Unit, onDismiss: 
     if (subject == null) {
         FullScreenPanel(stringResource(R.string.subjects_title), onDismiss) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    placeholder = { Text(stringResource(R.string.subject_name)) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
+                GlassField(name, { name = it }, stringResource(R.string.subject_name), Modifier.weight(1f), singleLine = true)
+                GlassAction(
                     enabled = name.isNotBlank(),
+                    prominent = true,
                     onClick = {
                         val created = Subject(UUID.randomUUID().toString(), name.trim())
                         save(created)
@@ -93,18 +92,18 @@ fun SubjectsScreen(files: List<PdfFile>, onOpen: (Uri, Int) -> Unit, onDismiss: 
                     }
                 ) { Text(stringResource(R.string.subject_add)) }
             }
-            LazyColumn(Modifier.fillMaxSize()) {
+            GlassList {
                 items(subjects, key = { it.id }) { item ->
-                    Column(
-                        Modifier.fillMaxWidth().clickable { openId = item.id }.padding(vertical = 14.dp)
-                    ) {
-                        Text(item.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            stringResource(R.string.subject_lectures_count, item.lectures.size),
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                    GlassCard(Modifier.fillMaxWidth(), onClick = { openId = item.id }) {
+                        Column {
+                            Text(item.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                stringResource(R.string.subject_lectures_count, item.lectures.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    HorizontalDivider()
                 }
             }
         }
@@ -139,13 +138,14 @@ fun SubjectsScreen(files: List<PdfFile>, onOpen: (Uri, Int) -> Unit, onDismiss: 
                     R.string.plan_title to SubjectTool.Plan
                 )
                 for ((label, target) in tools) {
-                    Button(
+                    GlassButton(
+                        text = stringResource(label),
                         onClick = { tool = target },
                         enabled = target == SubjectTool.Lectures || subject.lectures.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(label)) }
+                    )
                 }
-                OutlinedButton(onClick = {
+                GlassAction(onClick = {
                     if (confirmDelete) {
                         store.delete(subject.id)
                         subjects = store.all()
@@ -154,7 +154,10 @@ fun SubjectsScreen(files: List<PdfFile>, onOpen: (Uri, Int) -> Unit, onDismiss: 
                         confirmDelete = true
                     }
                 }) {
-                    Text(stringResource(if (confirmDelete) R.string.deck_delete_confirm else R.string.subject_delete))
+                    Text(
+                        stringResource(if (confirmDelete) R.string.deck_delete_confirm else R.string.subject_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }
@@ -170,29 +173,38 @@ private fun LecturePicker(files: List<PdfFile>, subject: Subject, onChange: (Sub
         value = withContext(Dispatchers.IO) { SearchIndex.get(context).indexedKeys() }
     }
     FullScreenPanel(stringResource(R.string.subject_lectures), onDismiss) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text(stringResource(R.string.search_document_hint)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+        GlassField(
+            query, { query = it }, stringResource(R.string.search_document_hint), Modifier.fillMaxWidth(),
+            singleLine = true, icon = Icons.Default.Search
         )
-        TextButton(onClick = onDismiss) { Text(stringResource(R.string.subject_done, chosen.size)) }
+        GlassButton(stringResource(R.string.subject_done, chosen.size), onDismiss, prominent = true)
         val shown = files.filter { it.name.contains(query.trim(), true) }
             .sortedByDescending { DocKey.of(it.name, it.sizeBytes) in chosen }
-        LazyColumn(Modifier.fillMaxSize()) {
+        GlassList {
             items(shown, key = { it.id }) { file ->
                 val key = DocKey.of(file.name, file.sizeBytes)
                 fun toggle() {
                     val rest = subject.lectures.filterNot { it.key == key }
                     onChange(subject.copy(lectures = if (key in chosen) rest else rest + Lecture(key, file.name)))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { toggle() }) {
-                    Checkbox(checked = key in chosen, onCheckedChange = { toggle() })
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glass(glassStyle(), RoundedCornerShape(22.dp), elevation = 8.dp)
+                        .toggleable(key in chosen, role = Role.Checkbox) { toggle() }
+                        .padding(4.dp)
+                ) {
+                    // The line itself is the button; the box only shows its state.
+                    Checkbox(key in chosen, onCheckedChange = null, Modifier.padding(12.dp))
                     Column(Modifier.padding(vertical = 8.dp)) {
                         Text(file.name)
                         if (key !in indexed) {
-                            Text(stringResource(R.string.subject_not_indexed), style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                stringResource(R.string.subject_not_indexed),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

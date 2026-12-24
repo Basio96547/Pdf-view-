@@ -1,0 +1,47 @@
+Renal physiology and pathology - Lecture 5
+Overview. In this lecture we will discuss what the kidney does, how the nephron is organised, and which tests are used in the clinic. This is the outline of the material and the objectives for the student. Is there anything you want to know before we start?
+===
+The nephron
+Each kidney holds about one million nephrons. A nephron consists of the glomerulus, the proximal convoluted tubule, the loop of Henle, the distal convoluted tubule and the collecting duct.
+===
+Glomerular filtration
+The driving force is the hydrostatic pressure in the glomerular capillaries, opposed by oncotic pressure and Bowman capsule pressure. The normal rate is about 125 mL/min and it is estimated from serum creatinine.
+===
+Proximal tubule
+About two thirds of the filtered sodium and water, and nearly all glucose and amino acids, are reabsorbed here. SGLT2 carries glucose; when plasma glucose exceeds about 180 mg/dL the transporter saturates and glucose appears in the urine.
+===
+Loop of Henle
+The thin descending limb is permeable to water, the thick ascending limb is impermeable to water and pumps out sodium, potassium and chloride. This builds the medullary concentration gradient.
+===
+Collecting duct and vasopressin
+Antidiuretic hormone (ADH) inserts aquaporin-2 channels into the principal cells, so water is reabsorbed and the urine becomes concentrated. Lack of the hormone causes diabetes insipidus with large volumes of dilute urine.
+===
+Aldosterone
+Secreted by the zona glomerulosa in response to angiotensin II and high potassium. It increases sodium reabsorption and potassium secretion in the principal cells.
+===
+Acute kidney injury
+A rapid fall in filtration over hours to days. Prerenal causes include dehydration and haemorrhage; intrinsic causes include acute tubular necrosis from ischaemia or toxins such as gentamicin; postrenal causes include stones and an enlarged prostate.
+===
+Chronic kidney disease
+Defined as damage or a reduced rate below 60 lasting more than three months. Diabetes and hypertension are the leading causes. Complications are anaemia from lack of erythropoietin, bone disease and hyperphosphataemia.
+===
+Nephrotic syndrome
+Heavy proteinuria over 3.5 g per day, low albumin, oedema and high cholesterol. In children the usual cause is minimal change disease, which responds to steroids.
+===
+Nephritic syndrome
+Haematuria with red cell casts, hypertension and mild proteinuria. It often follows a streptococcal throat infection by two weeks.
+===
+Urinary stones
+Calcium oxalate stones are the most common. Uric acid stones are radiolucent and dissolve when the urine is made alkaline. Struvite stones form with urease producing bacteria such as Proteus.
+===
+Dialysis
+Haemodialysis passes blood along a semipermeable membrane three times a week through an arteriovenous fistula. Peritoneal dialysis uses the patient's own peritoneum and can be done at home; its main risk is peritonitis.
+===
+Acid base balance
+The kidney excretes hydrogen ions and regenerates bicarbonate. Metabolic acidosis with a high anion gap occurs in ketoacidosis, lactic acidosis, uraemia and salicylate poisoning.
+===
+Diuretics
+Furosemide acts on the thick ascending limb and may cause hypokalaemia and hearing loss. Thiazides act on the distal tubule and lower calcium excretion. Acetazolamide inhibits carbonic anhydrase.
+===
+Renal transplantation
+Recipients need lifelong immunosuppression with tacrolimus, mycophenolate and prednisolone. Rejection may be hyperacute, acute or chronic. Infection with cytomegalovirus is frequent in the first months.

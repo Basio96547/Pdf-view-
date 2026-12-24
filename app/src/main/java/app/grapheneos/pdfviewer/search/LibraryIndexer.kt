@@ -36,7 +36,8 @@ object LibraryIndexer {
         withContext(Dispatchers.IO) {
             val index = SearchIndex.get(context)
             val keyed = files.associateBy { DocKey.of(it.name, it.sizeBytes) }
-            index.retain(keyed.keys)
+            // No file at all is a phone whose media list is not ready, not a deleted library.
+            if (keyed.isNotEmpty()) index.retain(keyed.keys)
             if (!isSupported) return@withContext 0
             val known = index.indexedKeys()
             val todo = keyed.filterKeys { it !in known }.entries.sortedByDescending { it.value.modifiedSeconds }

@@ -13,7 +13,8 @@ import java.io.File
  */
 internal object WhisperBridge {
     private val mutex = Mutex()
-    private var loadedPath: String? = null
+    /** Path and age of the loaded model: a new file may be installed under the same name. */
+    private var loadedModel: String? = null
 
     @Volatile
     private var available = false
@@ -39,12 +40,13 @@ internal object WhisperBridge {
         withContext(Dispatchers.Default) {
             if (!init(context) || pcm.isEmpty()) return@withContext null
             mutex.withLock {
-                if (loadedPath != model.path) {
+                val version = "${model.path} ${model.lastModified()}"
+                if (loadedModel != version) {
                     if (nativeLoad(model.path) != 0) {
-                        loadedPath = null
+                        loadedModel = null
                         return@withLock null
                     }
-                    loadedPath = model.path
+                    loadedModel = version
                 }
                 nativeTranscribe(pcm, language)?.toString(Charsets.UTF_8)?.trim()
             }
@@ -58,7 +60,7 @@ internal object WhisperBridge {
     fun release() {
         if (!available) return
         nativeUnload()
-        loadedPath = null
+        loadedModel = null
     }
 
     private external fun nativeInit(libDir: String)

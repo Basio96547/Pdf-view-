@@ -1,13 +1,5 @@
 package app.grapheneos.pdfviewer.ai
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -16,10 +8,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +27,7 @@ import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Summarize
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,13 +38,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.grapheneos.pdfviewer.ui.floatingGlassStyle
-import app.grapheneos.pdfviewer.ui.glass
-import app.grapheneos.pdfviewer.ui.glassStyle
+import app.grapheneos.pdfviewer.ui.Drop
+import app.grapheneos.pdfviewer.ui.GlassDrop
+import app.grapheneos.pdfviewer.ui.GlassDrops
 import app.grapheneos.pdfviewer.ui.pressScale
 
 private fun SelectionAction.icon(): ImageVector = when (this) {
@@ -61,37 +61,33 @@ private fun SelectionAction.icon(): ImageVector = when (this) {
 }
 
 /**
- * Liquid-glass menu for a text selection: the assistant actions with icons, then the usual
- * copy / select all / share entries. Placed above the selection, or below it when there is no
- * room, and never under the top bar ([topInsetPx]).
+ * The menu of a text selection, a drop of the glass over the page: the assistant actions with icons, then the usual copy /
+ * select all / share entries. Above the selection, or below it when there is no room, and never under the top row
+ * ([topInset] below the status bar).
  */
 @Composable
-fun GlassSelectionMenu(
+internal fun GlassSelectionMenu(
+    glass: GlassDrops,
+    drop: Drop,
     state: SelectionMenuState?,
-    topInsetPx: Float,
-    onItem: (SelectionMenuItem) -> Unit,
-    modifier: Modifier = Modifier
+    topInset: Dp,
+    onItem: (SelectionMenuItem) -> Unit
 ) {
-    // Keep the last menu during the exit animation.
+    // Keep the last menu while its drop leaves.
     var last by remember { mutableStateOf<SelectionMenuState?>(null) }
     if (state != null) last = state
-    val shown = last ?: return
-    val visible = state != null && !state.hidden
+    val menu = last ?: return
+    val statusBar = WindowInsets.statusBars
 
     Layout(
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         content = {
-            AnimatedVisibility(
-                visible = visible,
-                enter = fadeIn(tween(140)) +
-                    scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), initialScale = 0.85f),
-                exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.92f)
-            ) {
-                MenuBody(shown, onItem)
+            GlassDrop(glass, drop, shown = state != null && !state.hidden, radius = 30.dp, speed = 260f, zeta = 0.8f) {
+                MenuBody(menu, onItem)
             }
         }
     ) { measurables, constraints ->
-        // Nothing is emitted once the exit animation has finished.
+        // Nothing is there once the drop has left.
         if (measurables.isEmpty()) return@Layout layout(constraints.maxWidth, constraints.maxHeight) {}
         val margin = 12.dp.roundToPx()
         val gap = 10.dp.roundToPx()
@@ -102,11 +98,11 @@ fun GlassSelectionMenu(
         )
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val anchor = shown.anchor
+        val anchor = menu.anchor
         val x = (anchor.centerX() - placeable.width / 2)
             .coerceIn(margin, (width - margin - placeable.width).coerceAtLeast(margin))
         val above = anchor.top - gap - placeable.height
-        val top = topInsetPx.toInt() + margin / 2
+        val top = statusBar.getTop(this) + topInset.roundToPx() + margin / 2
         val y = if (above >= top) {
             above
         } else {
@@ -118,14 +114,11 @@ fun GlassSelectionMenu(
 
 @Composable
 private fun MenuBody(state: SelectionMenuState, onItem: (SelectionMenuItem) -> Unit) {
-    val style = floatingGlassStyle()
-    val shape = RoundedCornerShape(24.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier
-            .glass(style, shape, elevation = 18.dp)
-            .clip(shape)
+            .clip(RoundedCornerShape(30.dp))
             .horizontalScroll(rememberScrollState())
             .padding(6.dp)
     ) {
@@ -139,7 +132,7 @@ private fun MenuBody(state: SelectionMenuState, onItem: (SelectionMenuItem) -> U
                         .padding(horizontal = 4.dp)
                         .width(1.dp)
                         .height(36.dp)
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        .background(LocalContentColor.current.copy(alpha = 0.16f))
                 )
             }
             MenuEntry(item, first = index == 0, onClick = { onItem(item) })
@@ -149,33 +142,25 @@ private fun MenuBody(state: SelectionMenuState, onItem: (SelectionMenuItem) -> U
 
 @Composable
 private fun MenuEntry(item: SelectionMenuItem, first: Boolean, onClick: () -> Unit) {
-    val style = glassStyle()
     val interaction = remember { MutableInteractionSource() }
     val action = item.action
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
-            .pressScale(interaction, 0.9f)
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (first) style.ink.copy(alpha = 0.08f) else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .pressScale(interaction)
+            .clip(RoundedCornerShape(24.dp))
+            .background(if (first) LocalContentColor.current.copy(alpha = 0.1f) else Color.Transparent)
+            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .height(56.dp)
+            .widthIn(min = 48.dp)
             .padding(horizontal = 10.dp)
     ) {
-        if (action != null) {
-            Icon(
-                action.icon(),
-                contentDescription = null,
-                tint = style.ink,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        if (action != null) Icon(action.icon(), contentDescription = null, modifier = Modifier.size(20.dp))
         Text(
             item.title,
             maxLines = 1,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(top = if (action != null) 3.dp else 0.dp)
         )
     }

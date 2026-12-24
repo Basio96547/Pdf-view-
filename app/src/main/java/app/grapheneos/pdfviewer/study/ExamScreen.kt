@@ -2,15 +2,14 @@ package app.grapheneos.pdfviewer.study
 
 import android.os.SystemClock
 import android.text.format.DateUtils
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,9 +25,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.grapheneos.pdfviewer.R
+import app.grapheneos.pdfviewer.ai.AnswerOption
 import app.grapheneos.pdfviewer.ai.CardDraft
 import app.grapheneos.pdfviewer.ai.DeckStore
 import app.grapheneos.pdfviewer.ui.FullScreenPanel
+import app.grapheneos.pdfviewer.ui.GlassButton
+import app.grapheneos.pdfviewer.ui.GlassCard
+import app.grapheneos.pdfviewer.ui.GlassList
+import app.grapheneos.pdfviewer.ui.GlassMessage
+import app.grapheneos.pdfviewer.ui.correctInk
+import app.grapheneos.pdfviewer.ui.glassStyle
+import app.grapheneos.pdfviewer.ui.writtenAs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -85,22 +92,22 @@ fun ExamScreen(subject: Subject, onDismiss: () -> Unit) {
     FullScreenPanel(stringResource(R.string.exam_title), onDismiss) {
         val available = bank ?: return@FullScreenPanel
         if (questions.isEmpty()) {
-            Text(stringResource(R.string.exam_available, available.size))
-            if (available.isEmpty()) Text(stringResource(R.string.exam_none))
+            GlassMessage(stringResource(R.string.exam_available, available.size))
+            if (available.isEmpty()) GlassMessage(stringResource(R.string.exam_none))
             for (count in listOf(10, 25, 50).filter { it < available.size } + listOf(available.size)) {
                 if (count > 0) {
-                    Button(onClick = { start(count) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.exam_start, count, count))
-                    }
+                    GlassButton(stringResource(R.string.exam_start, count, count), { start(count) }, Modifier.fillMaxWidth(), prominent = true)
                 }
             }
         } else if (!finished) {
             val item = questions[chosen.size]
             Text("${chosen.size + 1} / ${questions.size}  ·  ${DateUtils.formatElapsedTime(remaining)}")
-            Text(item.question.question, style = MaterialTheme.typography.titleMedium)
-            item.question.options.forEachIndexed { i, option ->
-                OutlinedButton(onClick = { chosen = chosen + i }, modifier = Modifier.fillMaxWidth()) {
-                    Text("${'A' + i}. $option")
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(item.question.question, style = MaterialTheme.typography.titleMedium.writtenAs(item.question.question))
+                    item.question.options.forEachIndexed { i, option ->
+                        AnswerOption("${'A' + i}. $option", mark = null, enabled = true) { chosen = chosen + i }
+                    }
                 }
             }
         } else {
@@ -108,21 +115,20 @@ fun ExamScreen(subject: Subject, onDismiss: () -> Unit) {
             Text(stringResource(R.string.exam_score, right, questions.size), style = MaterialTheme.typography.headlineMedium)
             // The lectures that cost the most marks come first.
             val wrong = questions.filterIndexed { i, q -> chosen.getOrNull(i) != q.question.answer }
-            LazyColumn(Modifier.fillMaxSize()) {
+            GlassList {
                 items(wrong.groupBy { it.lecture }.entries.sortedByDescending { it.value.size }) { (lecture, missed) ->
-                    Text(
-                        stringResource(R.string.exam_weak, lecture, missed.size),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
-                    for (item in missed) {
-                        Text(item.question.question, Modifier.padding(top = 8.dp))
-                        Text("✓ ${item.question.options[item.question.answer]}", color = MaterialTheme.colorScheme.primary)
-                        if (item.question.explanation.isNotBlank()) {
-                            Text(item.question.explanation, style = MaterialTheme.typography.bodySmall)
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Column {
+                            Text(stringResource(R.string.exam_weak, lecture, missed.size), style = MaterialTheme.typography.titleSmall)
+                            for (item in missed) {
+                                Text(item.question.question, Modifier.padding(top = 10.dp))
+                                Text("✓ ${item.question.options[item.question.answer]}", color = correctInk(glassStyle().dark))
+                                if (item.question.explanation.isNotBlank()) {
+                                    Text(item.question.explanation, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
                     }
-                    HorizontalDivider()
                 }
             }
         }

@@ -40,6 +40,8 @@
     <string name="reload">Reload</string>
 
     <string name="password_prompt_hint">Password</string>
+    <string name="password_show">Show password</string>
+    <string name="password_hide">Hide password</string>
     <string name="password_prompt_description">Enter the password to decrypt this PDF file</string>
     <string name="invalid_password">Invalid password</string>
     <string name="open">Open</string>
@@ -71,6 +73,18 @@
     <string name="reading_mode_paper">Paper</string>
     <string name="reading_mode_warm">Warm paper (night)</string>
     <string name="reading_mode_original">Original (white)</string>
+    <string name="paper_texture">Paper texture</string>
+    <string name="paper_texture_smooth">Smooth</string>
+    <string name="paper_texture_normal">Normal</string>
+    <string name="paper_texture_strong">Strong</string>
+    <string name="follow_light">Page follows the room\'s light</string>
+    <string name="follow_light_summary">The page gets darker and lighter with the light around you, like a sheet of paper</string>
+    <string name="light_shift">Page brightness</string>
+    <string name="light_shift_darker">Darker</string>
+    <string name="light_shift_lighter">Lighter</string>
+    <string name="text_size_small">The text on this page is small</string>
+    <string name="text_size_comfortable">The text on this page is a good size</string>
+    <string name="text_size_enlarge">Enlarge</string>
 
     <string name="library_title">My PDFs</string>
     <string name="library_search_hint">Search file names and text</string>
@@ -360,4 +374,19 @@
     <string name="occlusion_question">%1$s, page %2$d: what is hidden?</string>
     <string name="ai_phone_voice">Use the phone’s voice</string>
     <string name="ai_phone_voice_hint">For example Samsung’s, as chosen in the phone’s text-to-speech settings</string>
+    <string name="liquid_glass">Liquid glass</string>
+    <string name="action_back">Back</string>
+    <string name="page_of">Page %1$d of %2$d</string>
+    <string name="page_of_short">%1$d of %2$d</string>
+    <string name="library_search_short">Search files</string>
+    <string name="reader_show_bar">Show the bar</string>
+    <string name="lens_open">Translation lens</string>
+    <string name="lens_close">Close the lens</string>
+    <string name="lens_hint">Move the lens with your finger</string>
+    <string name="lens_empty">There is no text under the lens</string>
+    <string name="lens_up">Move the lens up</string>
+    <string name="lens_down">Move the lens down</string>
+    <string name="ai_open_all">Open the full assistant</string>
+    <string name="ai_note_reading">Reading the page…</string>
+    <string name="ai_note_done">Done</string>
 </resources>

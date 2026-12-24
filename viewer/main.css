@@ -7,16 +7,15 @@ html {
 }
 
 /* One page of the column. Its picture, text, highlights and ink fill it exactly. The paper colour
-   and grain belong to the page, so they scroll and zoom with it. */
+   and its fibres belong to the page, so they scroll with it. The fibres are not sized with the
+   zoom: one texel of their picture covers one screen pixel (see paper.js), as on real paper. */
 .page {
     position: relative;
     flex: none;
     overflow: clip;
     background-color: var(--paper-color, #fff);
-    background-image: var(--paper-grain, none);
-    /* The grain is sized in page units, so it grows and shrinks with the page while zooming
-       instead of sliding over the text. */
-    background-size: calc(var(--scale-factor, 1) * 256px);
+    background-image: var(--paper-image, none);
+    background-size: var(--paper-image-size, auto);
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
 }
 
@@ -28,10 +27,59 @@ html {
     z-index: 0;
 }
 
-/* Paper reading mode: multiply turns the white of the picture into the paper under it while
-   keeping the text black. */
+/* Paper reading mode: multiply turns the white of the picture into the paper under it... */
 html.reading-paper .page > canvas {
     mix-blend-mode: multiply;
+}
+
+/* ...and screen lifts its black to soft ink. Over the picture, but under the highlights, the text
+   layer and the handwriting: those are the reader's own, laid on the finished paper. */
+html.reading-paper .page::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background: var(--paper-ink);
+    mix-blend-mode: screen;
+    pointer-events: none;
+}
+
+/* Soaking in: the new paper (or the print of the first page) spreads from --soak-x, --soak-y. Its
+   front is uneven, and just ahead of it only the fibres are wet. The same length is in paper.js. */
+@property --soak {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@keyframes soak {
+    to {
+        --soak: var(--soak-end);
+    }
+}
+
+::view-transition {
+    pointer-events: none;
+}
+
+::view-transition-group(root),
+::view-transition-old(root) {
+    animation: none;
+}
+
+::view-transition-new(root) {
+    mix-blend-mode: normal;
+}
+
+::view-transition-new(root),
+.page > canvas.soaking {
+    animation: soak 0.9s cubic-bezier(0.2, 0.3, 0.5, 1) both;
+    mask-image:
+        radial-gradient(circle at var(--soak-x) var(--soak-y), #000 calc(var(--soak) - 150px), transparent calc(var(--soak) - 110px)),
+        radial-gradient(circle at var(--soak-x) var(--soak-y), #000 calc(var(--soak) - 120px), transparent var(--soak)),
+        var(--soak-fibres, none);
+    mask-size: auto, auto, 256px;
+    mask-composite: add, intersect;
 }
 
 /* The text layer is sized by pdf.js in page units; centred, it also lines up when the page is

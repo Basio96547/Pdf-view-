@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.grapheneos.pdfviewer.R
+import app.grapheneos.pdfviewer.PaperTexture
 import app.grapheneos.pdfviewer.ReadingMode
 import app.grapheneos.pdfviewer.ReadingPrefs
 import app.grapheneos.pdfviewer.library.RecentFiles
@@ -244,6 +245,13 @@ class PdfViewModel(
     fun setReadingMode(mode: ReadingMode) {
         _readingMode.value = mode
         ReadingPrefs.save(getApplication(), mode)
+    }
+
+    private val _paperTexture = MutableStateFlow(ReadingPrefs.loadPaperTexture(application))
+    val paperTexture: StateFlow<PaperTexture> = _paperTexture.asStateFlow()
+    fun setPaperTexture(texture: PaperTexture) {
+        _paperTexture.value = texture
+        ReadingPrefs.savePaperTexture(getApplication(), texture)
     }
 
     /** Whether wide white page margins are trimmed so the content fills the screen. */

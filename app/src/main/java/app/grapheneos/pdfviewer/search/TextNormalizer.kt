@@ -4,8 +4,9 @@ import java.text.Normalizer
 
 /**
  * Makes Arabic and English text comparable for search: lower case, no diacritics or tatweel, one
- * form of alef / yaa / taa marbuta, plain letters for shaped forms, punctuation as spaces. Keeps
- * where each character came from, so a match can be shown in the original text.
+ * form of alef / yaa / kaf / haa, plain letters for shaped forms and ligatures, no accents,
+ * punctuation as spaces. Keeps where each character came from, so a match can be shown in the
+ * original text. When a rule changes, raise [SearchIndex]'s version: the stored text is normalized.
  */
 object TextNormalizer {
 
@@ -50,8 +51,9 @@ object TextNormalizer {
     fun queryTerms(query: String): List<String> =
         normalize(query).split(' ').filter { it.length >= 2 || it.firstOrNull()?.isDigit() == true }.distinct()
 
-    /** Arabic shaped forms ("initial", "final", ligatures), as some PDFs name their letters. */
-    private fun isPresentationForm(c: Char) = c in '\uFB50'..'\uFDFF' || c in '\uFE70'..'\uFEFE'
+    /** Arabic shaped forms ("initial", "final", ligatures) and Latin ligatures ("ﬁ"), as some PDFs name their letters. */
+    private fun isPresentationForm(c: Char) =
+        c in '\uFB50'..'\uFDFF' || c in '\uFE70'..'\uFEFE' || c in '\uFB00'..'\uFB06'
 
     /** The plain letters of a shaped form: "ﻋ" is "ع", "ﻻ" is "لا". */
     private fun plainLetters(c: Char): String {
@@ -64,18 +66,41 @@ object TextNormalizer {
         // Arabic diacritics (harakat, shadda, sukun, superscript alef) and tatweel.
         in 'ً'..'ٟ', 'ٰ', 'ـ', in 'ۖ'..'ۭ' -> null
         'أ', 'إ', 'آ', 'ٱ' -> 'ا'
-        'ى' -> 'ي'
-        'ة' -> 'ه'
+        // Persian yaa and kaf, and the other shapes of haa: many PDF fonts write Arabic with them.
+        'ى', '\u06CC' -> 'ي'
+        '\u06A9' -> 'ك'
+        'ة', '\u06BE', '\u06C1', '\u06D5' -> 'ه'
         'ؤ' -> 'و'
         'ئ' -> 'ي'
         // Arabic-Indic digits to ASCII.
         in '٠'..'٩' -> '0' + (c - '٠')
         in '۰'..'۹' -> '0' + (c - '۰')
+        // Small digits: "H₂", "m²", "B₁₂".
+        in '₀'..'₉' -> '0' + (c - '₀')
+        '⁰', in '⁴'..'⁹' -> '0' + (c - '⁰')
+        '¹' -> '1'
+        '²' -> '2'
+        '³' -> '3'
+        // The micro sign and the Greek mu look the same ("µg").
+        'µ' -> 'μ'
+        // Accents: "Sjögren" is found by "sjogren".
+        in 'À'..'ɏ', in 'Ḁ'..'ỿ' -> Normalizer.normalize(c.toString(), Normalizer.Form.NFD)[0].let { if (it.isLetter()) it.lowercaseChar() else ' ' }
         else -> when {
             c.isLetterOrDigit() -> c.lowercaseChar()
+            // Direction marks, soft hyphens, joiners and combining accents stand inside words: they do not cut them.
+            c.category == CharCategory.FORMAT || c.category == CharCategory.NON_SPACING_MARK -> null
             else -> ' '
         }
     }
+
+    /**
+     * [word] (normalized) without each Arabic prefix it may start with: "وبالقلب" gives "قلب",
+     * "القلب" and "بالقلب". The article may leave two letters ("الدم" is "دم"); a single letter that
+     * may belong to the word itself leaves at least three.
+     */
+    fun withoutPrefixes(word: String): List<String> =
+        ARTICLES.filter { word.length - it.length >= 2 && word.startsWith(it) }.map { word.substring(it.length) } +
+            PARTICLES.filter { word.length - it.length >= 3 && word.startsWith(it) }.map { word.substring(it.length) }
 
     /**
      * A short piece of [text] around the first place where one of [terms] appears, and the ranges
@@ -134,8 +159,12 @@ object TextNormalizer {
         var wordStart = at
         while (wordStart > 0 && text[wordStart - 1] != ' ') wordStart--
         val prefix = text.substring(wordStart, at)
-        return prefix in ARABIC_PREFIXES
+        return prefix in ARTICLES || prefix in PARTICLES
     }
 
-    private val ARABIC_PREFIXES = setOf("ال", "و", "ب", "ل", "ف", "ك", "وال", "بال", "لل", "فال", "كال")
+    /** The article with what may be written before it, longest first. */
+    internal val ARTICLES = listOf("وبال", "وكال", "فبال", "ولل", "فلل", "وال", "بال", "فال", "كال", "لل", "ال")
+
+    /** "And", "with", "for" written joined to a word that has no article. */
+    private val PARTICLES = listOf("وب", "ول", "فب", "فل", "و", "ب", "ل", "ف")
 }

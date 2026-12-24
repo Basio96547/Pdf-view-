@@ -9,9 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -32,6 +32,10 @@ import app.grapheneos.pdfviewer.R
 import app.grapheneos.pdfviewer.ai.DeckStore
 import app.grapheneos.pdfviewer.ai.Flashcard
 import app.grapheneos.pdfviewer.ui.FullScreenPanel
+import app.grapheneos.pdfviewer.ui.GlassAction
+import app.grapheneos.pdfviewer.ui.GlassButton
+import app.grapheneos.pdfviewer.ui.GlassField
+import app.grapheneos.pdfviewer.ui.GlassMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,7 +71,7 @@ fun OcclusionScreen(
 
     FullScreenPanel(stringResource(R.string.occlusion_title), onDismiss) {
         val picture = bitmap ?: run {
-            Text(stringResource(R.string.past_exam_working))
+            GlassMessage(stringResource(R.string.past_exam_working))
             return@FullScreenPanel
         }
         Text(stringResource(R.string.occlusion_hint))
@@ -75,6 +79,7 @@ fun OcclusionScreen(
             Modifier
                 .weight(1f, fill = false)
                 .aspectRatio(picture.width.toFloat() / picture.height)
+                .clip(RoundedCornerShape(22.dp))
         ) {
             Image(picture.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxWidth())
             Canvas(
@@ -109,19 +114,12 @@ fun OcclusionScreen(
                 }
             }
         }
-        OutlinedTextField(
-            value = label,
-            onValueChange = { label = it },
-            placeholder = { Text(stringResource(R.string.occlusion_label)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = { masks = masks.dropLast(1) }, enabled = masks.isNotEmpty()) {
-                Text(stringResource(R.string.occlusion_undo))
-            }
-            Button(
+        GlassField(label, { label = it }, stringResource(R.string.occlusion_label), Modifier.fillMaxWidth(), singleLine = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+            GlassButton(stringResource(R.string.occlusion_undo), { masks = masks.dropLast(1) }, enabled = masks.isNotEmpty())
+            GlassAction(
                 enabled = masks.isNotEmpty() && !saving,
+                prominent = true,
                 onClick = {
                     saving = true
                     scope.launch {
