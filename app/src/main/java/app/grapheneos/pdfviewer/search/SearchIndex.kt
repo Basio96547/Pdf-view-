@@ -43,8 +43,19 @@ class SearchIndex private constructor(context: Context) :
      * text is kept beside the normalized one, so the pages are normalized again in place: on phones
      * that cannot read a PDF's text in the background, an emptied index would stay empty until each
      * lecture is opened again.
+     *
+     * Before version 3 the background reader stopped at 600 pages, so where it works, the documents
+     * it cut off are forgotten and read again in full.
      */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) normalizeAgain(db)
+        if (oldVersion < 3 && LibraryIndexer.isSupported) {
+            db.execSQL("DELETE FROM pages WHERE key IN (SELECT key FROM docs WHERE pages = 600)")
+            db.execSQL("DELETE FROM docs WHERE pages = 600")
+        }
+    }
+
+    private fun normalizeAgain(db: SQLiteDatabase) {
         val rows = db.rawQuery("SELECT docid FROM pages", null).use { cursor ->
             LongArray(cursor.count) { cursor.moveToNext(); cursor.getLong(0) }
         }
@@ -59,6 +70,11 @@ class SearchIndex private constructor(context: Context) :
     /** Whether [key] is already in the index (with or without text). */
     fun isIndexed(key: String): Boolean =
         readableDatabase.rawQuery("SELECT 1 FROM docs WHERE key = ?", arrayOf(key)).use { it.moveToFirst() }
+
+    /** How many pages of [key] the index holds (with or without text), or null when it has none. */
+    fun indexedPages(key: String): Int? =
+        readableDatabase.rawQuery("SELECT pages FROM docs WHERE key = ?", arrayOf(key))
+            .use { if (it.moveToFirst()) it.getInt(0) else null }
 
     /** Keys of every indexed document. */
     fun indexedKeys(): Set<String> =
@@ -185,7 +201,7 @@ class SearchIndex private constructor(context: Context) :
     }
 
     companion object {
-        private const val VERSION = 2
+        private const val VERSION = 3
 
         @Volatile private var instance: SearchIndex? = null
 

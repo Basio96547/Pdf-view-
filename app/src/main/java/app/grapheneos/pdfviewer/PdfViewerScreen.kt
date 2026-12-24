@@ -138,6 +138,7 @@ import app.grapheneos.pdfviewer.ai.decodeJsString
 import app.grapheneos.pdfviewer.ocr.OcrEngine
 import app.grapheneos.pdfviewer.outline.OutlineScreen
 import app.grapheneos.pdfviewer.properties.DocumentProperty
+import app.grapheneos.pdfviewer.search.LibraryIndexer
 import app.grapheneos.pdfviewer.search.SearchIndex
 import app.grapheneos.pdfviewer.study.Highlight
 import app.grapheneos.pdfviewer.study.HighlightColor
@@ -676,8 +677,8 @@ fun PdfViewerScreen(
     LaunchedEffect(documentLoaded, numPages) {
         val info = viewModel.docInfo ?: return@LaunchedEffect
         if (!documentLoaded || numPages <= 0) return@LaunchedEffect
-        val known = withContext(Dispatchers.IO) { SearchIndex.get(appContext).isIndexed(info.key) }
-        if (!known) {
+        val indexed = withContext(Dispatchers.IO) { SearchIndex.get(appContext).indexedPages(info.key) }
+        if (LibraryIndexer.needsReading(indexed, numPages)) {
             delay(4_000L)
             viewModel.allPagesText(runScript)
         }
