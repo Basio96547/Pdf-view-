@@ -47,18 +47,11 @@ class PdfViewerLandscapeTest {
             val cssWidth = robot.getCanvasCssWidth(scenario)
             val cssHeight = robot.getCanvasCssHeight(scenario)
             val viewportWidth = robot.getViewportWidth(scenario)
-            val viewportHeight = robot.getViewportHeight(scenario)
 
             assertTrue("Canvas CSS width ($cssWidth) should be > 0", cssWidth > 0)
             assertTrue("Canvas CSS height ($cssHeight) should be > 0", cssHeight > 0)
-            assertTrue(
-                "Canvas CSS width ($cssWidth) should fit viewport ($viewportWidth)",
-                cssWidth <= viewportWidth + 2
-            )
-            assertTrue(
-                "Canvas CSS height ($cssHeight) should fit viewport ($viewportHeight)",
-                cssHeight <= viewportHeight + 2
-            )
+            // Pages scroll up and down, so a page is as wide as the screen and may be taller than it.
+            assertEquals("Canvas CSS width should fill the viewport", viewportWidth.toFloat(), cssWidth.toFloat(), 2f)
         }
     }
 

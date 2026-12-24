@@ -56,6 +56,7 @@ class PdfViewerRobot(private val composeRule: ComposeTestRule) {
     private companion object {
         const val UIAUTOMATOR_DEFAULT_GESTURE_MARGIN_PERCENT = 0.1f
         const val GESTURE_EDGE_MARGIN_DP = 32f
+        const val BOTTOM_BUTTONS_DP = 80f
     }
 
     private fun getTargetContext() =
@@ -233,7 +234,8 @@ class PdfViewerRobot(private val composeRule: ComposeTestRule) {
     fun assertJumpToPageDialogState(currentValue: Int, maxValue: Int) {
         composeRule.onNodeWithTag(TestTags.JUMP_TO_PAGE_FIELD)
             .assertTextContains(currentValue.toString())
-        composeRule.onNodeWithText("Page (1-$maxValue)").assertIsDisplayed()
+        composeRule.onNodeWithText(getTargetContext().getString(R.string.jump_to_page_range, maxValue))
+            .assertIsDisplayed()
     }
 
     fun setJumpToPageValue(value: Int) {
@@ -367,13 +369,6 @@ class PdfViewerRobot(private val composeRule: ComposeTestRule) {
 
     fun getViewportWidth(scenario: ActivityScenario<PdfViewer>): Int {
         val result = PdfViewerTestUtils.evaluateJs(scenario, "document.body.clientWidth")
-        return result.toInt()
-    }
-
-    fun getViewportHeight(scenario: ActivityScenario<PdfViewer>): Int {
-        val result = PdfViewerTestUtils.evaluateJs(scenario,
-            "document.body.clientHeight"
-        )
         return result.toInt()
     }
 
@@ -513,10 +508,14 @@ class PdfViewerRobot(private val composeRule: ComposeTestRule) {
                 toolbarBottom
             ).coerceAtLeast(0)
 
+            // The buttons at the bottom of the page; a finger that starts on one does not pinch.
+            val bottomObstruction = (insets?.bottom ?: 0) +
+                    if (activity.viewModel.toolbarVisible.value) (BOTTOM_BUTTONS_DP * density).roundToInt() else 0
+
             val left = maxOf(defaultHorizontal, (insets?.left ?: 0) + edgeMargin)
             val top = maxOf(defaultVertical, topObstruction + edgeMargin)
             val right = maxOf(defaultHorizontal, (insets?.right ?: 0) + edgeMargin)
-            val bottom = maxOf(defaultVertical, (insets?.bottom ?: 0) + edgeMargin)
+            val bottom = maxOf(defaultVertical, bottomObstruction + edgeMargin)
             val fittedHorizontal = fitMargins(left, right, webViewBounds.width())
             val fittedVertical = fitMargins(top, bottom, webViewBounds.height())
 
