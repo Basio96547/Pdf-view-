@@ -1,6 +1,7 @@
 package app.grapheneos.pdfviewer.properties
 
 import android.content.Context
+import android.database.Cursor
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.text.format.Formatter
@@ -59,32 +60,37 @@ class DocumentPropertiesRetriever(
     }
 
     private fun getFileProperties(): Map<DocumentProperty, String> {
-        val collections = mutableMapOf<DocumentProperty, String>()
         val proj = arrayOf(
             OpenableColumns.DISPLAY_NAME,
             OpenableColumns.SIZE
         )
 
-        context.contentResolver.query(
+        return context.contentResolver.query(
             uri,
             proj,
             null,
             null
         )?.use { cursor ->
-            cursor.moveToFirst()
-            val indexName: Int = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-
-            if (indexName >= 0) {
-                collections[DocumentProperty.FileName] = cursor.getString(indexName)
+            fileProperties(cursor) { size ->
+                size?.let { Formatter.formatFileSize(context, it) } ?: context.getString(R.string.unknown_file_size)
             }
-
-            val indexSize: Int = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (indexSize >= 0) {
-                val fileSize = cursor.getLongOrNull(indexSize)
-                collections[DocumentProperty.FileSize] =
-                    fileSize?.let { Formatter.formatFileSize(context, it) } ?: context.getString(R.string.unknown_file_size)
-            }
-        }
-        return collections
+        }.orEmpty()
     }
+}
+
+/** The name and size the provider [cursor] has for the document; [sizeText] writes the size. */
+internal fun fileProperties(cursor: Cursor, sizeText: (Long?) -> String): Map<DocumentProperty, String> {
+    val collections = mutableMapOf<DocumentProperty, String>()
+    if (!cursor.moveToFirst()) return collections
+    val indexName: Int = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+
+    if (indexName >= 0) {
+        cursor.getString(indexName)?.let { collections[DocumentProperty.FileName] = it }
+    }
+
+    val indexSize: Int = cursor.getColumnIndex(OpenableColumns.SIZE)
+    if (indexSize >= 0) {
+        collections[DocumentProperty.FileSize] = sizeText(cursor.getLongOrNull(indexSize))
+    }
+    return collections
 }
