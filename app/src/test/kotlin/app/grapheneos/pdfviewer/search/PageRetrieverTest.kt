@@ -64,6 +64,17 @@ class PageRetrieverTest {
     }
 
     @Test
+    fun aCitedRangeOfPagesOpensEveryPageInIt() {
+        assertEquals(listOf(4, 5, 6, 7), PageRetriever.citedPages("The dose is low [p. 4-7].", 20))
+        assertEquals(listOf(2, 9, 10, 11), PageRetriever.citedPages("[صفحة ٢، ٩–١١]", 20))
+        assertEquals(listOf(3, 5), PageRetriever.citedPages("[pages 3, 5]", 20))
+        // Past the end of the document, only what exists.
+        assertEquals(listOf(8, 9, 10), PageRetriever.citedPages("[p. 8-12]", 10))
+        // A span this wide is not a place to look: its ends are kept.
+        assertEquals(listOf(1, 90), PageRetriever.citedPages("[p. 1-90]", 100))
+    }
+
+    @Test
     fun theWindowOfALongPageHoldsTheAnswer() {
         val page = "مقدمة عامة عن الأدوية. ".repeat(200) + "جرعة الديجوكسين ربع ميليغرام. " + "خاتمة الدرس. ".repeat(200)
         val window = PageRetriever.window(page, "ما هي جرعة الديجوكسين؟", 900)

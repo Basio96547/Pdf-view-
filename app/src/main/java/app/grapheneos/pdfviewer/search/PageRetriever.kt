@@ -173,12 +173,18 @@ object PageRetriever {
         return n
     }
 
-    /** Pages the answer cites as [صفحة 4], [ص 4، 7], [p. 4] or [page 4-5], in order, without repeats. */
+    /** Pages the answer cites as [صفحة 4], [ص 4، 7], [p. 4] or [page 4-7], in order, without repeats. */
     fun citedPages(answer: String, pageCount: Int): List<Int> {
         val pages = LinkedHashSet<Int>()
         CITATION.findAll(answer).forEach { match ->
-            NUMBER.findAll(match.groupValues[1]).forEach { number ->
-                toInt(number.value)?.takeIf { it in 1..pageCount }?.let(pages::add)
+            CITED.findAll(match.groupValues[1]).forEach { cited ->
+                val first = toInt(cited.groupValues[1])
+                val last = toInt(cited.groupValues[2])
+                val numbers = when {
+                    first != null && last != null && last - first in 0..LONGEST_RANGE -> (first..last).toList()
+                    else -> listOfNotNull(first, last)
+                }
+                numbers.filterTo(pages) { it in 1..pageCount }
             }
         }
         return pages.toList()
@@ -193,5 +199,9 @@ object PageRetriever {
     }.joinToString("").toIntOrNull()
 
     private val CITATION = Regex("""[\[(（](?:صفحة|صفحات|الصفحة|ص\.?|pages?|pp?\.)\s*([0-9٠-٩۰-۹][0-9٠-٩۰-۹\s,،\-–و]*)[\])）]""", RegexOption.IGNORE_CASE)
-    private val NUMBER = Regex("[0-9٠-٩۰-۹]+")
+    /** A page number, or two around a dash. */
+    private val CITED = Regex("""([0-9٠-٩۰-۹]+)(?:\s*[\-–]\s*([0-9٠-٩۰-۹]+))?""")
+
+    /** The widest range opened page by page; a wider one is cited by its ends. */
+    private const val LONGEST_RANGE = 20
 }
