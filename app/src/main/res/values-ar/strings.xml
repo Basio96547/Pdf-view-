@@ -254,6 +254,12 @@
     <string name="ink_undo">تراجع</string>
     <string name="ink_clear_page">مسح الصفحة</string>
     <string name="ink_done">تم</string>
+    <string name="color_black">أسود</string>
+    <string name="color_blue">أزرق</string>
+    <string name="color_red">أحمر</string>
+    <string name="color_green">أخضر</string>
+    <string name="color_yellow">أصفر</string>
+    <string name="color_pink">وردي</string>
     <string name="listen_title">استماع</string>
     <string name="listen_start">استمع إلى المحاضرة</string>
     <string name="listen_stop">إيقاف الاستماع</string>

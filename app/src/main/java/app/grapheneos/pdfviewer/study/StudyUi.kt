@@ -1,5 +1,6 @@
 package app.grapheneos.pdfviewer.study
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,6 +57,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,20 +77,22 @@ import app.grapheneos.pdfviewer.ui.glassStyle
 import app.grapheneos.pdfviewer.ui.pressScale
 import app.grapheneos.pdfviewer.ui.writtenAs
 
-/** Ink colours offered for the S Pen, as the viewer names them. */
+/** An ink colour offered for the S Pen: [jsName] is what the viewer calls it, [label] what TalkBack says. */
+data class InkColor(val jsName: String, val color: Color, @StringRes val label: Int)
+
 val InkColors = listOf(
-    "black" to Color(0xFF1C1C1E),
-    "blue" to Color(0xFF1E5EFF),
-    "red" to Color(0xFFE5322D),
-    "green" to Color(0xFF1F9D55),
-    "yellow" to Color(0xFFF5C400)
+    InkColor("black", Color(0xFF1C1C1E), R.string.color_black),
+    InkColor("blue", Color(0xFF1E5EFF), R.string.color_blue),
+    InkColor("red", Color(0xFFE5322D), R.string.color_red),
+    InkColor("green", Color(0xFF1F9D55), R.string.color_green),
+    InkColor("yellow", Color(0xFFF5C400), R.string.color_yellow)
 )
 
 private fun HighlightColor.color() = Color(argb)
 
 /** A round colour swatch, ringed in ink when chosen. */
 @Composable
-private fun Swatch(color: Color, selected: Boolean, description: String, onClick: () -> Unit) {
+private fun Swatch(color: Color, selected: Boolean, name: String, onClick: () -> Unit) {
     val ink = glassStyle().ink
     val interaction = remember { MutableInteractionSource() }
     Box(
@@ -94,7 +100,11 @@ private fun Swatch(color: Color, selected: Boolean, description: String, onClick
         modifier = Modifier
             .size(48.dp)
             .pressScale(interaction)
-            .clickable(interaction, indication = null, onClickLabel = description, role = Role.Button, onClick = onClick)
+            .clickable(interaction, indication = null, role = Role.RadioButton, onClick = onClick)
+            .semantics {
+                contentDescription = name
+                this.selected = selected
+            }
     ) {
         Box(
             Modifier
@@ -136,7 +146,7 @@ fun HighlightDialog(
                 )
                 Row {
                     for (option in HighlightColor.entries) {
-                        Swatch(option.color().copy(alpha = 1f), option == color, option.jsName) { color = option }
+                        Swatch(option.color().copy(alpha = 1f), option == color, stringResource(option.label)) { color = option }
                     }
                 }
                 GlassField(
@@ -331,8 +341,8 @@ fun InkBar(
         }
         if (tool != "eraser") {
             Row {
-                for ((name, swatch) in InkColors) {
-                    Swatch(swatch, name == color, name) { onColor(name) }
+                for (ink in InkColors) {
+                    Swatch(ink.color, ink.jsName == color, stringResource(ink.label)) { onColor(ink.jsName) }
                 }
             }
         }

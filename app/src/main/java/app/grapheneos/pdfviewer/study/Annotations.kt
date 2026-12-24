@@ -1,6 +1,8 @@
 package app.grapheneos.pdfviewer.study
 
 import android.content.Context
+import androidx.annotation.StringRes
+import app.grapheneos.pdfviewer.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,11 +14,11 @@ import java.io.File
 import java.util.UUID
 
 /** Highlight colours, in the order they are offered. The viewer draws them (marks.js). */
-enum class HighlightColor(val jsName: String, val argb: Long) {
-    Yellow("yellow", 0xFFFFD60A),
-    Green("green", 0xFF34C759),
-    Blue("blue", 0xFF0A84FF),
-    Pink("pink", 0xFFFF375F);
+enum class HighlightColor(val jsName: String, val argb: Long, @StringRes val label: Int) {
+    Yellow("yellow", 0xFFFFD60A, R.string.color_yellow),
+    Green("green", 0xFF34C759, R.string.color_green),
+    Blue("blue", 0xFF0A84FF, R.string.color_blue),
+    Pink("pink", 0xFFFF375F, R.string.color_pink);
 
     companion object {
         fun of(name: String): HighlightColor = entries.firstOrNull { it.jsName == name } ?: Yellow

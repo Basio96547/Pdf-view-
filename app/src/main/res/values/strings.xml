@@ -247,6 +247,12 @@
     <string name="ink_undo">Undo</string>
     <string name="ink_clear_page">Clear page</string>
     <string name="ink_done">Done</string>
+    <string name="color_black">Black</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_red">Red</string>
+    <string name="color_green">Green</string>
+    <string name="color_yellow">Yellow</string>
+    <string name="color_pink">Pink</string>
     <string name="listen_title">Listen</string>
     <string name="listen_start">Listen to the lecture</string>
     <string name="listen_stop">Stop listening</string>
