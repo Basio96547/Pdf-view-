@@ -644,8 +644,10 @@ fun PdfViewerScreen(
         }
     }
 
-    // Another window on the same lecture, or a restore, may have changed the notes.
-    LifecycleResumeEffect(webView, documentLoaded) {
+    // Another window on the same lecture, or a restore, may have changed the notes. A lecture that
+    // takes long to identify (a cloud file) is drawn before its notes are open: draw them then.
+    val notesOpened by viewModel.notes.opened.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(webView, documentLoaded, notesOpened) {
         if (documentLoaded) {
             viewModel.notes.reload()
             webView?.evaluateJavascript("refreshMarks()", null)

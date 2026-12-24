@@ -480,6 +480,8 @@ class PdfViewModel(
         identifyGeneration++
         identifyJob?.cancel()
         docInfo = null
+        // Nothing may show, or write into, the previous document's notes while the new one is identified.
+        notes.open(null)
         setPage(1)
         _numPages.value = 0
         _zoomRatio.value = 0f
