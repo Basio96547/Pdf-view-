@@ -116,13 +116,24 @@ class SearchIndex private constructor(context: Context) :
         }
     }
 
-    /** Removes documents that are no longer on the device. */
-    fun retain(keys: Set<String>) {
-        val gone = indexedKeys() - keys
-        if (gone.isEmpty()) return
+    /**
+     * Removes documents that were deleted from the library. [library] is every file there now, with
+     * its address; an indexed document found among them takes that address, so it is forgotten if
+     * the file is deleted later, however it was first opened.
+     */
+    fun retain(library: Map<String, Uri>) {
+        val docs = readableDatabase.rawQuery("SELECT key, uri FROM docs", null).use { cursor ->
+            buildMap { while (cursor.moveToNext()) put(cursor.getString(0), cursor.getString(1)) }
+        }
+        val gone = gone(docs, library.keys)
+        val moved = docs.filter { (key, uri) -> library[key]?.let { it.toString() != uri } == true }.keys
+        if (gone.isEmpty() && moved.isEmpty()) return
         val db = writableDatabase
         db.beginTransaction()
         try {
+            for (key in moved) {
+                db.update("docs", ContentValues().apply { put("uri", library[key].toString()) }, "key = ?", arrayOf(key))
+            }
             for (key in gone) db.delete("docs", "key = ?", arrayOf(key))
             db.execSQL("DELETE FROM pages WHERE key NOT IN (SELECT key FROM docs)")
             db.setTransactionSuccessful()
@@ -207,6 +218,17 @@ class SearchIndex private constructor(context: Context) :
 
         fun get(context: Context): SearchIndex =
             instance ?: synchronized(this) { instance ?: SearchIndex(context).also { instance = it } }
+
+        /** How the library's own files are addressed (see [app.grapheneos.pdfviewer.library.PdfScanner]). */
+        private const val LIBRARY_URI = "content://media/external/file/"
+
+        /**
+         * Of the indexed documents ([docs]: key to address), those deleted from the library whose
+         * files are now [libraryKeys]. A lecture opened from another app is not in the library and
+         * stays: subjects and search still use its text.
+         */
+        internal fun gone(docs: Map<String, String?>, libraryKeys: Set<String>): Set<String> =
+            docs.filter { (key, uri) -> key !in libraryKeys && uri?.startsWith(LIBRARY_URI) == true }.keys
 
         /**
          * The normalized page text, plus each word again without an Arabic prefix ("والقلب" is also

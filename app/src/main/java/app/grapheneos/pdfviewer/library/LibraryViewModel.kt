@@ -134,7 +134,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         } else {
             withContext(Dispatchers.IO) {
                 try {
-                    SearchIndex.get(getApplication()).search(query)
+                    // A lecture opened from another app stays indexed; it is listed while it can be opened.
+                    SearchIndex.get(getApplication()).search(query).filter { hit ->
+                        fileForKey(hit.key) != null || hit.uri?.let { DocKey.info(getApplication(), it) } != null
+                    }
                 } catch (_: Exception) {
                     emptyList()
                 }
