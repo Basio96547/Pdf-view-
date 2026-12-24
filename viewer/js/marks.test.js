@@ -20,6 +20,14 @@ describe("mergeLineRects", () => {
             { left: 10, top: 30, right: 70, bottom: 42 },
         ]);
     });
+
+    it("keeps the two parts of a selection apart when what lies between is not selected", () => {
+        const boxes = [
+            { left: 10, top: 10, right: 60, bottom: 22 },
+            { left: 200, top: 10, right: 260, bottom: 22 },
+        ];
+        expect(mergeLineRects(boxes)).toEqual(boxes);
+    });
 });
 
 describe("selectionToPdfRects", () => {

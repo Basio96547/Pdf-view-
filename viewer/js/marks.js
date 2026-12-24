@@ -32,34 +32,40 @@ export function selectionToPdfRects(clientRects, origin, toPdf) {
 }
 
 /**
- * Joins boxes that sit on the same line (they overlap vertically by more than half) into one.
+ * Joins boxes that sit on the same line (they overlap vertically by more than half) and next to
+ * each other. Boxes far apart on a line, such as two columns or the two ends of a selection in a
+ * line that mixes Arabic and English, stay apart: what lies between them is not selected.
  *
  * @param {Array<{left: number, top: number, right: number, bottom: number}>} rects
  * @returns {Array<{left: number, top: number, right: number, bottom: number}>}
  */
 export function mergeLineRects(rects) {
-    const sorted = rects.map(function (r) {
-        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-    }).sort(function (a, b) {
-        return a.top - b.top || a.left - b.left;
-    });
-    const out = [];
-    for (const r of sorted) {
-        const last = out[out.length - 1];
+    const lines = [];
+    for (const r of rects.slice().sort((a, b) => a.top - b.top || a.left - b.left)) {
+        const last = lines[lines.length - 1];
         if (last !== undefined) {
             const overlap = Math.min(last.bottom, r.bottom) - Math.max(last.top, r.top);
-            const height = Math.min(last.bottom - last.top, r.bottom - r.top);
-            if (overlap > height / 2) {
-                last.left = Math.min(last.left, r.left);
-                last.right = Math.max(last.right, r.right);
+            if (overlap > Math.min(last.bottom - last.top, r.bottom - r.top) / 2) {
                 last.top = Math.min(last.top, r.top);
                 last.bottom = Math.max(last.bottom, r.bottom);
+                last.boxes.push(r);
                 continue;
             }
         }
-        out.push(r);
+        lines.push({ top: r.top, bottom: r.bottom, boxes: [r] });
     }
-    return out;
+    return lines.flatMap(function ({ top, bottom, boxes }) {
+        const out = [];
+        for (const { left, right } of boxes.sort((a, b) => a.left - b.left)) {
+            const last = out[out.length - 1];
+            if (last !== undefined && left - last.right <= bottom - top) {
+                last.right = Math.max(last.right, right);
+            } else {
+                out.push({ left, top, right, bottom });
+            }
+        }
+        return out;
+    });
 }
 
 /**

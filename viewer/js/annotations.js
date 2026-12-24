@@ -12,7 +12,7 @@ import {
     strokeHits,
     thinPoints,
 } from "./marks.js";
-import { selectedText } from "./selection.js";
+import { characterRects, selectedText } from "./selection.js";
 import { findSpokenPieces, spanPiece } from "./text.js";
 
 const INK_COLORS = {
@@ -408,11 +408,7 @@ export function createAnnotationLayers({ currentPage, textLayer }) {
             const box = state.element.getBoundingClientRect();
             const k = state.viewport.width / (box.width || 1);
             // A selection running onto the next page is marked on the page it starts on.
-            const onPage = Array.from(range.getClientRects()).filter(function (r) {
-                const middle = (r.top + r.bottom) / 2;
-                return middle >= box.top && middle <= box.bottom;
-            });
-            const rects = selectionToPdfRects(onPage, box,
+            const rects = selectionToPdfRects(characterRects(document, range, pageElement), box,
                 (x, y) => state.viewport.convertToPdfPoint(x * k, y * k));
             if (text === "" || rects.length === 0) {
                 return null;
