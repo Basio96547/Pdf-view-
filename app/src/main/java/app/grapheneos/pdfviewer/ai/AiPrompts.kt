@@ -26,13 +26,17 @@ data class Quiz(val mcq: List<Mcq> = emptyList(), val cards: List<CardDraft> = e
 object AiPrompts {
     /**
      * Longest text sent to the model at once, to stay inside its context window: about 6,000
-     * characters for the default 8K context, and much more for a long one (a whole lecture).
+     * characters for the default 8K context, much more for a long one (a whole lecture), and
+     * less for a model built with a context under 4K.
      */
     val MAX_CONTEXT_CHARS: Int get() = contextChars(AiEngine.contextTokens)
 
     /** Characters that fit [tokens], leaving room for the instructions and the answer. */
-    internal fun contextChars(tokens: Int): Int =
-        if (tokens <= 8192) 6000 else ((tokens - 3000) * 1.6).toInt().coerceAtMost(60_000)
+    internal fun contextChars(tokens: Int): Int = when {
+        tokens < 4096 -> tokens * 6000 / 4096
+        tokens <= 8192 -> 6000
+        else -> ((tokens - 3000) * 1.6).toInt().coerceAtMost(60_000)
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -63,7 +67,7 @@ object AiPrompts {
     const val MAX_DOCUMENT_CHARS = 120_000
 
     /** Size of the pieces a long document is cut into before they are condensed. */
-    val CHUNK_CHARS: Int get() = maxOf(5_000, MAX_CONTEXT_CHARS / 2)
+    val CHUNK_CHARS: Int get() = maxOf(minOf(5_000, MAX_CONTEXT_CHARS), MAX_CONTEXT_CHARS / 2)
 
     /**
      * Splits [text] into pieces of at most [size] characters, preferring to cut at blank lines,

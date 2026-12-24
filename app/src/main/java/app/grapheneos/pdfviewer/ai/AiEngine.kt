@@ -10,6 +10,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
+import com.google.ai.edge.litertlm.ModelInfo
 import com.google.ai.edge.litertlm.SamplerConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,23 @@ sealed interface EngineState {
         val asleep: Boolean = false
     ) : EngineState
     data class Error(val message: String) : EngineState
+}
+
+/**
+ * The context of a LiteRT-LM model: [request] is what the engine is asked for (null leaves the
+ * size built into the model) and [tokens] is what it then runs with, as shown in the panel.
+ */
+internal data class LiteRtContext(val request: Int?, val tokens: Int)
+
+/**
+ * [modelMax] and [dynamic] come from the model file. A model with a fixed context runs with it
+ * whatever is asked; one with a dynamic context is asked for the usual size, or its largest when
+ * that is smaller.
+ */
+internal fun liteRtContext(modelMax: Int?, dynamic: Boolean): LiteRtContext = when {
+    modelMax == null || modelMax <= 0 -> LiteRtContext(null, AiEngine.DEFAULT_CONTEXT)
+    dynamic -> minOf(modelMax, AiEngine.DEFAULT_CONTEXT).let { LiteRtContext(it, it) }
+    else -> LiteRtContext(null, modelMax)
 }
 
 /**
@@ -191,6 +209,7 @@ object AiEngine {
                 return@withContext
             }
             val cacheDir = appContext.cacheDir.path
+            val context = liteRtContextOf(model.file.path)
             try {
                 // GPU first when allowed, then the CPU, which always works. Multimodal models
                 // (for example Gemma 3n) can read images; others fall back to text only.
@@ -204,21 +223,31 @@ object AiEngine {
                             modelPath = model.file.path,
                             backend = backend(),
                             visionBackend = backend(),
+                            maxNumTokens = context.request,
                             cacheDir = cacheDir
                         )
                     )
                     if (multimodal != null) {
                         engine = multimodal
-                        _state.value = EngineState.Ready(model.name, supportsImages = true, gpu = gpuName)
+                        _state.value = EngineState.Ready(
+                            model.name, supportsImages = true, gpu = gpuName, contextTokens = context.tokens
+                        )
                         loaded = true
                         break
                     }
                     val textOnly = tryCreate(
-                        EngineConfig(modelPath = model.file.path, backend = backend(), cacheDir = cacheDir)
+                        EngineConfig(
+                            modelPath = model.file.path,
+                            backend = backend(),
+                            maxNumTokens = context.request,
+                            cacheDir = cacheDir
+                        )
                     )
                     if (textOnly != null) {
                         engine = textOnly
-                        _state.value = EngineState.Ready(model.name, supportsImages = false, gpu = gpuName)
+                        _state.value = EngineState.Ready(
+                            model.name, supportsImages = false, gpu = gpuName, contextTokens = context.tokens
+                        )
                         loaded = true
                         break
                     }
@@ -230,7 +259,12 @@ object AiEngine {
                     )
                     textOnly.initialize()
                     engine = textOnly
-                    _state.value = EngineState.Ready(model.name, supportsImages = false)
+                    // Without a size asked for, only a fixed context is known.
+                    _state.value = EngineState.Ready(
+                        model.name,
+                        supportsImages = false,
+                        contextTokens = if (context.request == null) context.tokens else DEFAULT_CONTEXT
+                    )
                 }
             } catch (e: Throwable) {
                 closeEngine()
@@ -238,6 +272,11 @@ object AiEngine {
             }
         }
     }
+
+    /** Reads the model's own context size, so the one shown is the one it runs with. */
+    private fun liteRtContextOf(path: String): LiteRtContext = runCatching {
+        ModelInfo.from(path).use { liteRtContext(it.maxContextTokens(), it.isDynamicContext()) }
+    }.getOrElse { liteRtContext(modelMax = null, dynamic = false) }
 
     private fun tryCreate(config: EngineConfig): Engine? {
         val candidate = Engine(config)
