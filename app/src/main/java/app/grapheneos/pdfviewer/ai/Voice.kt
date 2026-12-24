@@ -169,6 +169,8 @@ class SttController(
     private var recognizer: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    val isAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
+
     /** Must be called on the main thread. [languageTag] is for example "ar-SA" or "en-US". */
     fun start(languageTag: String) = start(languageTag, allowOnDevice = true)
 
