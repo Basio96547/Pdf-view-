@@ -419,14 +419,12 @@ object NeuralVoice {
         var playing: Item? = null
         /** Frames given to the track since it was made or last emptied. */
         var written = 0L
-        var cut = false
         while (true) {
             val sound = sounds.take()
             val item = sound.item
-            if (item.generation != generation) {
-                cut = true
-                continue
-            }
+            if (item.generation != generation) continue
+            // A stop empties the track, and may have left a piece of the sentence it cut off.
+            val afterStop = playing?.generation != item.generation
             if (item !== playing) {
                 playing = item
                 listeners.forEach { it.onStart(item.id) }
@@ -435,29 +433,27 @@ object NeuralVoice {
                 if (sound.samples != null) {
                     val before = track
                     val track = audioTrack(sound.sampleRate)
-                    if (cut) track.empty()
-                    if (cut || track !== before) written = 0L
-                    cut = false
+                    if (afterStop) track.empty()
+                    if (afterStop || track !== before) written = 0L
                     // The natural voice blurs its words when it is made to hurry, so its sound is sped up instead.
                     track.playbackParams = PlaybackParams().setSpeed(if (item.reader.installed == null) item.speed else 1f)
                     track.play()
                     written += track.write(sound.samples, item)
                     continue
                 }
-                val track = track ?: continue
-                val end = written
-                // The track starts to play only once it is full, which a very short sentence does not do.
-                val missing = track.bufferSizeInFrames - (written - track.head())
-                if (written < track.bufferSizeInFrames) written += track.write(FloatArray(missing.toInt().coerceAtLeast(0)), item)
-                track.awaitHead(end, item)
+                track?.let { track ->
+                    val end = written
+                    // The track starts to play only once it is full, which a very short sentence does not do.
+                    val missing = track.bufferSizeInFrames - written
+                    if (missing > 0) written += track.write(FloatArray(missing.toInt()), item)
+                    track.awaitHead(end, item)
+                }
             } catch (e: IllegalStateException) {
                 Log.w(TAG, "The sound could not be played", e)
             } catch (e: IllegalArgumentException) {
                 Log.w(TAG, "The sound could not be played", e)
             }
-            if (sound.samples == null) {
-                if (item.generation == generation) listeners.forEach { it.onDone(item.id) } else cut = true
-            }
+            if (sound.samples == null && item.generation == generation) listeners.forEach { it.onDone(item.id) }
         }
     }
 
