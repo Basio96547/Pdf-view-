@@ -10,6 +10,7 @@ import { applyReadingMode, fitPaper, soakPicture } from "./paper.js";
 import { joinTextItems } from "./ai.js";
 import { rememberSpanPieces } from "./text.js";
 import { dropCoveredLines, fillOcrLayer, parseOcrLines } from "./ocr.js";
+import { arrangeRightToLeftLines } from "./textlayer.js";
 import { typicalXHeight } from "./textsize.js";
 import { contentBounds, cropViewBox } from "./trim.js";
 import { createAnnotationLayers } from "./annotations.js";
@@ -516,14 +517,17 @@ async function renderSlot(slot) {
             const div = document.createElement("div");
             div.className = "textLayer";
             const textContent = await page.getTextContent();
+            const textViewport = pageViewport(page, zoomRatio, rotation);
             const textLayer = new TextLayer({
                 textContentSource: textContent,
                 container: div,
-                viewport: pageViewport(page, zoomRatio, rotation),
+                viewport: textViewport,
             });
             await textLayer.render();
-            // Where each span is on the page, to read Arabic pages drawn letter by letter in order.
+            // Where each span is on the page, to put the selected and the spoken text in order.
             rememberSpanPieces(textLayer.textDivs, textContent.items);
+            arrangeRightToLeftLines(textLayer.textDivs, textContent.items, textViewport.rawDims,
+                (text, family) => measureText(text, 100, family) / 100);
             slot.xHeight = typicalXHeight(textContent.items) * (page.userUnit || 1);
             if (stale() || wantedText !== textKey()) {
                 return;
@@ -710,11 +714,11 @@ globalThis.requestDocumentText = async function (requestId, maxChars) {
     }
 };
 
-function measureText(text, fontSize) {
+function measureText(text, fontSize, family = "sans-serif") {
     if (measureContext === null) {
         measureContext = document.createElement("canvas").getContext("2d");
     }
-    measureContext.font = fontSize + "px sans-serif";
+    measureContext.font = fontSize + "px " + family;
     return measureContext.measureText(text).width;
 }
 
