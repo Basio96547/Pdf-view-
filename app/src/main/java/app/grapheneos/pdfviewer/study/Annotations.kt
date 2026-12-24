@@ -102,9 +102,18 @@ class NotesController(context: Context) {
     private val _notes = MutableStateFlow(DocNotes())
     val notes: StateFlow<DocNotes> = _notes.asStateFlow()
 
+    /** Key of the document whose notes are open, so the viewer can draw them when they arrive. */
+    private val _opened = MutableStateFlow<String?>(null)
+    val opened: StateFlow<String?> = _opened.asStateFlow()
+
+    /** The handwriting the viewer last had of each page: what it was given, or what it sent back. */
+    private val viewerInk = mutableMapOf<Int, List<InkStroke>>()
+
     fun open(info: DocInfo?) = synchronized(lock) {
         key = info?.key
+        viewerInk.clear()
         _notes.value = info?.let { store.load(it.key).copy(name = it.name) } ?: DocNotes()
+        _opened.value = info?.key
     }
 
     /** Reads the notes again, after another screen of the app may have changed them. */
@@ -148,15 +157,32 @@ class NotesController(context: Context) {
 
     fun highlight(id: String): Highlight? = _notes.value.highlights.firstOrNull { it.id == id }
 
-    fun setInk(page: Int, strokes: List<InkStroke>) = update { notes ->
-        notes.copy(ink = notes.ink - page.toString() + if (strokes.isEmpty()) emptyMap() else mapOf(page.toString() to strokes))
+    /**
+     * The viewer's handwriting of [page]. It may not have all that is saved (a page drawn before the
+     * notes were read, or written on in another window since), so then only what it changed counts.
+     */
+    fun setInk(page: Int, strokes: List<InkStroke>): Unit = synchronized(lock) {
+        if (key == null) return
+        val had = viewerInk.put(page, strokes).orEmpty()
+        update { notes ->
+            val saved = notes.ink[page.toString()].orEmpty()
+            val result = if (saved == had) strokes else saved.without(had.without(strokes)) + strokes.without(had)
+            notes.copy(ink = notes.ink - page.toString() + if (result.isEmpty()) emptyMap() else mapOf(page.toString() to result))
+        }
     }
+
+    /** This list less one of each of [others]. */
+    private fun List<InkStroke>.without(others: List<InkStroke>): List<InkStroke> =
+        toMutableList().also { left -> others.forEach { left.remove(it) } }
 
     fun marksJson(page: Int): String =
         AnnotationStore.json.encodeToString(_notes.value.highlights.filter { it.page == page })
 
-    fun inkJson(page: Int): String =
-        AnnotationStore.json.encodeToString(_notes.value.ink[page.toString()].orEmpty())
+    fun inkJson(page: Int): String = synchronized(lock) {
+        val strokes = _notes.value.ink[page.toString()].orEmpty()
+        viewerInk[page] = strokes
+        AnnotationStore.json.encodeToString(strokes)
+    }
 
     fun setInkJson(page: Int, value: String) {
         val strokes = try {

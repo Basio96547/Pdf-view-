@@ -177,6 +177,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
 import kotlin.math.roundToInt
+import org.json.JSONArray
 
 private const val TAG = "PdfViewerScreen"
 private const val MIN_WEBVIEW_RELEASE = 133
@@ -320,6 +321,9 @@ fun PdfViewerScreen(
     var reviewInAi by remember { mutableStateOf(false) }
     val docNotes by viewModel.notes.notes.collectAsStateWithLifecycle()
     val ink by viewModel.ink.collectAsStateWithLifecycle()
+    val identifying by viewModel.identifying.collectAsStateWithLifecycle()
+    // Nothing can be written until the notes it belongs to are open.
+    val writing = ink.enabled && !identifying
     val listen by ListenPlayer.state.collectAsStateWithLifecycle()
     var editingHighlight by remember { mutableStateOf<Highlight?>(null) }
     var showNotes by rememberSaveable { mutableStateOf(false) }
@@ -547,16 +551,16 @@ fun PdfViewerScreen(
                 if (viewModel.reopenPasswordPrompt()) return true
                 // While writing, pen dots are strokes, not taps.
                 if (viewModel.ink.value.enabled) return true
-                wv.evaluateJavascript("takeMarkTap()") { tapped ->
-                    val highlight = decodeJsString(tapped).takeIf { it.isNotEmpty() }?.let(viewModel.notes::highlight)
+                // Both asked at once: by the time of a second question the tap has often
+                // cleared the selection, and the toolbar went away with it.
+                wv.evaluateJavascript("[takeMarkTap(), isTextSelected()]") { result ->
+                    // "null" while the page is still loading.
+                    val answer = runCatching { JSONArray(result) }.getOrNull()
+                    val highlight = answer?.optString(0)?.takeIf { it.isNotEmpty() }?.let(viewModel.notes::highlight)
                     if (highlight != null) {
                         editingHighlight = highlight
-                    } else {
-                        wv.evaluateJavascript("isTextSelected()") { selection ->
-                            if (!selection.toBoolean()) {
-                                viewModel.setToolbarVisible(!viewModel.toolbarVisible.value)
-                            }
-                        }
+                    } else if (answer?.optBoolean(1) != true) {
+                        viewModel.setToolbarVisible(!viewModel.toolbarVisible.value)
                     }
                 }
                 return true
@@ -644,8 +648,10 @@ fun PdfViewerScreen(
         }
     }
 
-    // Another window on the same lecture, or a restore, may have changed the notes.
-    LifecycleResumeEffect(webView, documentLoaded) {
+    // Another window on the same lecture, or a restore, may have changed the notes. A lecture that
+    // takes long to identify (a cloud file) is drawn before its notes are open: draw them then.
+    val notesOpened by viewModel.notes.opened.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(webView, documentLoaded, notesOpened) {
         if (documentLoaded) {
             viewModel.notes.reload()
             webView?.evaluateJavascript("refreshMarks()", null)
@@ -653,10 +659,10 @@ fun PdfViewerScreen(
         onPauseOrDispose { }
     }
 
-    LaunchedEffect(ink, webView, documentLoaded) {
+    LaunchedEffect(ink, writing, webView, documentLoaded) {
         if (documentLoaded) {
             webView?.evaluateJavascript(
-                "setInkMode({enabled: ${ink.enabled}, tool: '${ink.tool}', color: '${ink.color}'})", null
+                "setInkMode({enabled: $writing, tool: '${ink.tool}', color: '${ink.color}'})", null
             )
         }
     }
@@ -885,7 +891,7 @@ fun PdfViewerScreen(
                     onDone = { viewModel.setInk(ink.copy(enabled = false)) }
                 )
             },
-            showInkBar = ink.enabled && documentLoaded
+            showInkBar = writing && documentLoaded
         )
 
         GlassSnackbarHost(

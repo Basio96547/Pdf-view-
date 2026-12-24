@@ -213,7 +213,7 @@ class LibraryActivity : ComponentActivity() {
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) {
                 try {
-                    contentResolver.openOutputStream(uri, "wt")?.use { it.write(content().toByteArray()) } != null
+                    writeDocument({ mode -> contentResolver.openOutputStream(uri, mode) }) { content().toByteArray() }
                 } catch (_: Exception) {
                     false
                 }

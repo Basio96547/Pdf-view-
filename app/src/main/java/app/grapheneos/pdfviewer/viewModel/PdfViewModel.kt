@@ -8,6 +8,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import app.grapheneos.pdfviewer.copyDocument
 import app.grapheneos.pdfviewer.R
 import app.grapheneos.pdfviewer.PaperTexture
 import app.grapheneos.pdfviewer.ReadingMode
@@ -39,7 +40,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.FileNotFoundException
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.atomic.AtomicBoolean
@@ -266,6 +267,7 @@ class PdfViewModel(
     fun identifyDocument(startPage: Int? = null) {
         val current = uri.value
         val generation = ++identifyGeneration
+        _identifying.value = true
         // The provider can be slow (cloud storage), so it is asked off the main thread. The page
         // the viewer asks for waits for this (see [awaitIdentified]).
         identifyJob = viewModelScope.launch {
@@ -285,10 +287,18 @@ class PdfViewModel(
             if (generation != identifyGeneration) return@launch
             docInfo = info
             notes.open(info)
+            _identifying.value = false
             pagesTextCache = null
             if (resume != null && resume > 1) setPage(resume)
         }
     }
+
+    /**
+     * True until the document is identified. Its notes are not open before that, so the pen waits:
+     * what it wrote could not be saved.
+     */
+    private val _identifying = MutableStateFlow(false)
+    val identifying: StateFlow<Boolean> = _identifying.asStateFlow()
 
     @Volatile private var identifyGeneration = 0
     @Volatile private var identifyJob: Job? = null
@@ -457,11 +467,11 @@ class PdfViewModel(
     fun saveDocumentAs(contentResolver: ContentResolver, source: Uri, destination: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                contentResolver.openInputStream(source)?.use { input ->
-                    contentResolver.openOutputStream(destination)?.use { output ->
-                        input.copyTo(output)
-                    } ?: throw FileNotFoundException()
-                } ?: throw FileNotFoundException()
+                copyDocument(
+                    { contentResolver.openInputStream(source) },
+                    { mode -> contentResolver.openOutputStream(destination, mode) },
+                    File.createTempFile("save", ".pdf", getApplication<Application>().cacheDir)
+                )
             } catch (e: Exception) {
                 coroutineContext.ensureActive()
                 when (e) {
@@ -480,6 +490,8 @@ class PdfViewModel(
         identifyGeneration++
         identifyJob?.cancel()
         docInfo = null
+        // Nothing may show, or write into, the previous document's notes while the new one is identified.
+        notes.open(null)
         setPage(1)
         _numPages.value = 0
         _zoomRatio.value = 0f
